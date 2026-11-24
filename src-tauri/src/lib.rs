@@ -10,6 +10,8 @@ pub mod messaging;
 pub mod p2p;
 pub mod presence;
 pub mod rtc;
+#[cfg(test)]
+mod security_audit_tests;
 pub mod storage;
 pub mod tray;
 pub mod window_manager;

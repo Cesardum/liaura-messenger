@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/components/StatusBadge.tsx","./src/features/MainWindow.tsx","./src/features/SecondaryWindow.tsx","./src/services/tauriBridge.ts","./tests/tauriBridge.test.ts"],"version":"5.9.3"}

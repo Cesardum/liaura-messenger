@@ -21,3 +21,4 @@ libp2p = { version = "0.55.0", features = ["tokio", "tcp", "yamux", "noise", "md
 tokio = { version = "1.43", features = ["full"] }
 futures = "0.3"
 uuid = { version = "1.11", features = ["v4"] }
+sha2 = "0.10"

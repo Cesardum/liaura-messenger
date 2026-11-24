@@ -168,7 +168,10 @@ fn update_local_profile(
     display_name: String,
     personal_message: String,
     status: String,
+    avatar_data_url: Option<String>,
+    email: Option<String>,
 ) -> Result<LocalProfile, String> {
+    identity::validate_avatar_data_url(&avatar_data_url)?;
     let profile = LocalProfile {
         display_name: if display_name.trim().is_empty() {
             "Usuário LiAura".to_string()
@@ -177,10 +180,29 @@ fn update_local_profile(
         },
         personal_message: personal_message.trim().to_string(),
         status: status.trim().to_string(),
+        avatar_data_url,
+        email: email
+            .map(|e| e.trim().to_string())
+            .filter(|e| !e.is_empty()),
+        email_verified: false,
         updated_at_ms: now_ms(),
     };
     storage::update_local_profile(&state.db_path, &profile)?;
     Ok(profile)
+}
+
+#[tauri::command]
+fn get_invite_code(state: State<'_, DiscoveryState>) -> Result<String, String> {
+    let guard = state
+        .local_info
+        .read()
+        .map_err(|_| "Falha ao ler nó local".to_string())?;
+    let peer_id: PeerId = guard
+        .peer_id
+        .parse()
+        .map_err(|_| "PeerId inválido".to_string())?;
+    let hint = guard.listening_port.map(|p| format!("127.0.0.1:{p}"));
+    Ok(identity::build_invite_code(&peer_id, hint.as_deref()))
 }
 
 #[tauri::command]
@@ -237,6 +259,7 @@ pub fn run() {
             get_p2p_messages,
             get_local_profile,
             update_local_profile,
+            get_invite_code,
             get_ui_preferences,
             update_ui_preferences
         ])

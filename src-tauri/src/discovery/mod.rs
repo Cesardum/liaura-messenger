@@ -1,9 +1,10 @@
 #![allow(unreachable_code)]
+use crate::identity as liaura_identity;
 use crate::p2p::{now_ms, validate_incoming_envelope, WireAck, WireEnvelope, LIAURA_MSG_PROTOCOL};
 use crate::storage::{self, StoredMessage};
 use futures::StreamExt;
 use libp2p::{
-    identity, mdns, noise,
+    mdns, noise,
     request_response::{self, OutboundRequestId, ProtocolSupport},
     swarm::{NetworkBehaviour, SwarmEvent},
     tcp, yamux, Multiaddr, PeerId, StreamProtocol,
@@ -111,7 +112,11 @@ pub fn start_discovery_engine(
 ) -> Result<DiscoveryState, String> {
     let _ = storage::init_database(&db_path)?;
 
-    let local_key = identity::Keypair::generate_ed25519();
+    let data_dir = db_path
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let local_key = liaura_identity::load_or_create_keypair(&data_dir)?;
     let local_peer_id = PeerId::from(local_key.public());
     let peer_id_str = local_peer_id.to_string();
     let short_id = format_short_peer_id(&peer_id_str);
@@ -384,8 +389,9 @@ mod tests {
     #[tokio::test]
     async fn bidirectional_p2p_message_and_ack_over_noise() {
         let temp_dir = std::env::temp_dir().join(format!("liaura_p2p_e2e_{}", std::process::id()));
-        let db_a = temp_dir.join("node_a.db");
-        let db_b = temp_dir.join("node_b.db");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let db_a = temp_dir.join("node_a").join("node_a.db");
+        let db_b = temp_dir.join("node_b").join("node_b.db");
 
         let state_a = start_discovery_engine(None, db_a.clone()).expect("Nó A deve iniciar");
         let state_b = start_discovery_engine(None, db_b.clone()).expect("Nó B deve iniciar");

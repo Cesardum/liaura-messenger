@@ -17,6 +17,9 @@ pub struct LocalProfile {
     pub display_name: String,
     pub personal_message: String,
     pub status: String,
+    pub avatar_data_url: Option<String>,
+    pub email: Option<String>,
+    pub email_verified: bool,
     pub updated_at_ms: u64,
 }
 
@@ -182,6 +185,9 @@ pub fn get_local_profile(db_path: &Path) -> Result<LocalProfile, String> {
             display_name: row.get(0).map_err(|e| format!("Erro nome: {e}"))?,
             personal_message: row.get(1).map_err(|e| format!("Erro frase: {e}"))?,
             status: row.get(2).map_err(|e| format!("Erro status: {e}"))?,
+            avatar_data_url: None,
+            email: None,
+            email_verified: false,
             updated_at_ms: ts.max(0) as u64,
         })
     } else {
@@ -189,6 +195,9 @@ pub fn get_local_profile(db_path: &Path) -> Result<LocalProfile, String> {
             display_name: "Usuário LiAura".to_string(),
             personal_message: String::new(),
             status: "online".to_string(),
+            avatar_data_url: None,
+            email: None,
+            email_verified: false,
             updated_at_ms: 0,
         })
     }
@@ -304,6 +313,9 @@ mod tests {
             display_name: "Cesar".to_string(),
             personal_message: "Online na LAN".to_string(),
             status: "busy".to_string(),
+            avatar_data_url: None,
+            email: None,
+            email_verified: false,
             updated_at_ms: 1700000001000,
         };
         update_local_profile(&db_path, &updated).expect("Deve salvar perfil");

@@ -6,6 +6,7 @@ pub mod enterprise_server;
 pub mod events;
 pub mod file_transfer;
 pub mod identity;
+pub mod licensing;
 pub mod messaging;
 pub mod p2p;
 pub mod presence;
@@ -465,6 +466,23 @@ fn assign_contact_department(
     enterprise::assign_contact_department(&state.db_path, &assignment)
 }
 
+#[tauri::command]
+fn get_license_status() -> licensing::LicenseStatus {
+    licensing::LicenseStatus::default()
+}
+
+#[tauri::command]
+fn activate_business_license(
+    certificate: licensing::LiAuraLicenseCertificate,
+) -> Result<licensing::LicenseStatus, String> {
+    licensing::verify_license_certificate(&certificate, now_ms())
+}
+
+#[tauri::command]
+fn start_business_trial() -> licensing::LicenseStatus {
+    licensing::start_trial_status(now_ms())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -531,7 +549,10 @@ pub fn run() {
             get_organization,
             create_department,
             list_departments,
-            assign_contact_department
+            assign_contact_department,
+            get_license_status,
+            activate_business_license,
+            start_business_trial
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

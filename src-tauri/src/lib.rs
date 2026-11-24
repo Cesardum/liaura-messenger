@@ -9,8 +9,9 @@ pub mod presence;
 pub mod storage;
 pub mod window_manager;
 
+use discovery::{DiscoveredPeer, DiscoveryCommand, DiscoveryState, LocalNodeInfo};
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Debug, Serialize)]
 pub struct AppStatus {
@@ -51,9 +52,53 @@ fn get_open_windows(app: AppHandle) -> Vec<String> {
     window_manager::list_open_windows(&app)
 }
 
+#[tauri::command]
+fn get_local_node_info(state: State<'_, DiscoveryState>) -> Result<LocalNodeInfo, String> {
+    state
+        .local_info
+        .read()
+        .map(|g| g.clone())
+        .map_err(|_| "Falha ao ler estado do nó local".to_string())
+}
+
+#[tauri::command]
+fn get_discovered_peers(state: State<'_, DiscoveryState>) -> Result<Vec<DiscoveredPeer>, String> {
+    let guard = state
+        .peers
+        .read()
+        .map_err(|_| "Falha ao ler lista de pares".to_string())?;
+    let mut list: Vec<DiscoveredPeer> = guard.values().cloned().collect();
+    list.sort_by(|a, b| a.peer_id.cmp(&b.peer_id));
+    Ok(list)
+}
+
+#[tauri::command]
+async fn add_manual_peer(
+    state: State<'_, DiscoveryState>,
+    address: String,
+) -> Result<String, String> {
+    let multiaddr = discovery::parse_manual_address(&address)?;
+    let addr_str = multiaddr.to_string();
+    state
+        .cmd_tx
+        .send(DiscoveryCommand::Dial(multiaddr))
+        .await
+        .map_err(|_| "Motor de descoberta indisponível".to_string())?;
+    Ok(addr_str)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let discovery_state = tauri::async_runtime::block_on(async {
+                discovery::start_discovery_engine(Some(handle))
+            })
+            .map_err(|e| std::io::Error::other(format!("Erro ao iniciar motor LAN: {e}")))?;
+            app.manage(discovery_state);
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 let app = window.app_handle();
@@ -67,7 +112,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_status,
             open_secondary_window,
-            get_open_windows
+            get_open_windows,
+            get_local_node_info,
+            get_discovered_peers,
+            add_manual_peer
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

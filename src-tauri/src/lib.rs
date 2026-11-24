@@ -13,7 +13,7 @@ use discovery::{DiscoveredPeer, DiscoveryCommand, DiscoveryState, LocalNodeInfo}
 use libp2p::PeerId;
 use p2p::{now_ms, WireAck, WireEnvelope, MAX_PAYLOAD_BYTES};
 use serde::Serialize;
-use storage::{LocalProfile, StoredMessage};
+use storage::{LocalProfile, StoredMessage, UiPreferences};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -183,6 +183,22 @@ fn update_local_profile(
     Ok(profile)
 }
 
+#[tauri::command]
+fn get_ui_preferences(state: State<'_, DiscoveryState>) -> Result<UiPreferences, String> {
+    storage::get_ui_preferences(&state.db_path)
+}
+
+#[tauri::command]
+fn update_ui_preferences(
+    app: AppHandle,
+    state: State<'_, DiscoveryState>,
+    preferences: UiPreferences,
+) -> Result<UiPreferences, String> {
+    storage::update_ui_preferences(&state.db_path, &preferences)?;
+    let _ = tauri::Emitter::emit(&app, "ui://preferences-updated", &preferences);
+    Ok(preferences)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -220,7 +236,9 @@ pub fn run() {
             send_p2p_message,
             get_p2p_messages,
             get_local_profile,
-            update_local_profile
+            update_local_profile,
+            get_ui_preferences,
+            update_ui_preferences
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

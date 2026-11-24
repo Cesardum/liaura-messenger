@@ -10,7 +10,7 @@ pub struct WindowOpenResult {
 /// Valida o identificador da janela secundária para evitar caracteres inválidos ou path traversal.
 pub fn sanitize_window_id(raw_id: &str) -> Result<String, String> {
     let trimmed = raw_id.trim();
-    if trimmed.is_empty() || trimmed.len() > 48 {
+    if trimmed.is_empty() || trimmed.len() > 128 {
         return Err("Identificador de janela inválido.".to_string());
     }
     if !trimmed

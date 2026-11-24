@@ -184,6 +184,7 @@ async fn send_p2p_message(
         profile_message: prof.as_ref().map(|p| p.personal_message.clone()),
         profile_status: prof.as_ref().map(|p| p.status.clone()),
         profile_avatar: prof.and_then(|p| p.avatar_data_url),
+        ..Default::default()
     };
 
     let stored = StoredMessage {
@@ -239,6 +240,7 @@ async fn send_p2p_nudge(
         profile_message: None,
         profile_status: None,
         profile_avatar: None,
+        ..Default::default()
     };
     let (reply_tx, reply_rx) = oneshot::channel();
     state
@@ -399,6 +401,7 @@ async fn send_friend_request(
         profile_message: prof.as_ref().map(|p| p.personal_message.clone()),
         profile_status: prof.as_ref().map(|p| p.status.clone()),
         profile_avatar: prof.and_then(|p| p.avatar_data_url),
+        ..Default::default()
     };
     let (tx, _rx) = oneshot::channel();
     let _ = state
@@ -441,6 +444,7 @@ async fn respond_friend_request(
                 profile_message: None,
                 profile_status: None,
                 profile_avatar: None,
+                ..Default::default()
             };
             let (tx, _rx) = oneshot::channel();
             let _ = state
@@ -710,6 +714,260 @@ fn register_local_account(
 }
 
 #[tauri::command]
+fn clear_conversation_history(
+    session: State<'_, SessionState>,
+    peer_id: String,
+) -> Result<usize, String> {
+    let db_path = {
+        let disc = session
+            .discovery
+            .lock()
+            .map_err(|_| "Falha ao acessar sessão.".to_string())?;
+        disc.as_ref()
+            .ok_or_else(|| "Nenhuma conta logada.".to_string())?
+            .db_path
+            .clone()
+    };
+    storage::clear_conversation_history(&db_path, &peer_id)
+}
+
+#[tauri::command]
+fn clear_all_history(session: State<'_, SessionState>) -> Result<usize, String> {
+    let db_path = {
+        let disc = session
+            .discovery
+            .lock()
+            .map_err(|_| "Falha ao acessar sessão.".to_string())?;
+        disc.as_ref()
+            .ok_or_else(|| "Nenhuma conta logada.".to_string())?
+            .db_path
+            .clone()
+    };
+    storage::clear_all_history(&db_path)
+}
+
+#[tauri::command]
+fn open_downloaded_file(file_path: String) -> Result<(), String> {
+    let path = std::path::PathBuf::from(&file_path);
+    if !path.exists() {
+        return Err("Arquivo não encontrado no disco.".to_string());
+    }
+    #[cfg(target_os = "linux")]
+    let status = std::process::Command::new("xdg-open").arg(&path).spawn();
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(&path).spawn();
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "start", "", &file_path])
+        .spawn();
+    status
+        .map(|_| ())
+        .map_err(|e| format!("Falha ao abrir arquivo: {e}"))
+}
+
+#[tauri::command]
+async fn send_p2p_file_path(
+    app: AppHandle,
+    session: State<'_, SessionState>,
+    peer_id: String,
+    file_path: String,
+) -> Result<String, String> {
+    use base64::Engine;
+    use sha2::Digest;
+    use tokio::io::AsyncReadExt;
+
+    const MAX_FILE_BYTES: u64 = 100 * 1024 * 1024;
+    const CHUNK_BYTES: usize = 128 * 1024;
+
+    let path = std::path::PathBuf::from(&file_path);
+    let meta = tokio::fs::metadata(&path)
+        .await
+        .map_err(|e| format!("Arquivo inacessível: {e}"))?;
+    if !meta.is_file() {
+        return Err("O caminho selecionado não é um arquivo.".to_string());
+    }
+    let file_size = meta.len();
+    if file_size == 0 {
+        return Err("Arquivo vazio não pode ser enviado.".to_string());
+    }
+    if file_size > MAX_FILE_BYTES {
+        return Err("Arquivo excede o limite máximo de 100 MB.".to_string());
+    }
+
+    let raw_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "Nome de arquivo inválido.".to_string())?;
+    let file_name = file_transfer::sanitize_filename(raw_name)?;
+
+    let (cmd_tx, sender_peer_id, db_path) = {
+        let disc = session
+            .discovery
+            .lock()
+            .map_err(|_| "Falha ao acessar estado da sessão.".to_string())?;
+        let d = disc
+            .as_ref()
+            .ok_or_else(|| "Nenhuma conta logada.".to_string())?;
+        let local_pid = d
+            .local_info
+            .read()
+            .map_err(|_| "Falha ao ler peer_id local.".to_string())?
+            .peer_id
+            .clone();
+        (d.cmd_tx.clone(), local_pid, d.db_path.clone())
+    };
+    let target_peer: libp2p::PeerId = peer_id
+        .parse()
+        .map_err(|e| format!("PeerId de destino inválido: {e}"))?;
+
+    // Calcula SHA-256 em streaming
+    let mut hash_file = tokio::fs::File::open(&path)
+        .await
+        .map_err(|e| format!("Falha ao abrir arquivo: {e}"))?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buf = vec![0u8; CHUNK_BYTES];
+    loop {
+        let n = hash_file
+            .read(&mut buf)
+            .await
+            .map_err(|e| format!("Falha ao ler arquivo: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let file_sha256 = format!("{:x}", hasher.finalize());
+    let total_chunks = ((file_size as usize).div_ceil(CHUNK_BYTES)) as u32;
+    let transfer_id = uuid::Uuid::new_v4().to_string();
+
+    let send_env = move |env: WireEnvelope| {
+        let tx = cmd_tx.clone();
+        async move {
+            let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+            tx.send(discovery::DiscoveryCommand::SendMessage {
+                target_peer_id: target_peer,
+                envelope: env,
+                reply_tx,
+            })
+            .await
+            .map_err(|_| "Canal P2P encerrado.".to_string())?;
+            let ack = reply_rx
+                .await
+                .map_err(|_| "Sem resposta do nó P2P.".to_string())??;
+            if !ack.accepted {
+                return Err(ack
+                    .reason
+                    .unwrap_or_else(|| "Rejeitado pelo par.".to_string()));
+            }
+            Ok::<(), String>(())
+        }
+    };
+
+    let offer = WireEnvelope {
+        message_id: uuid::Uuid::new_v4().to_string(),
+        sender_peer_id: sender_peer_id.clone(),
+        recipient_peer_id: peer_id.clone(),
+        timestamp_ms: p2p::now_ms(),
+        payload: format!("[Enviando arquivo: {file_name}]"),
+        kind: "file_offer".to_string(),
+        transfer_id: Some(transfer_id.clone()),
+        file_name: Some(file_name.clone()),
+        file_mime: Some("application/octet-stream".to_string()),
+        file_size: Some(file_size),
+        total_chunks: Some(total_chunks),
+        file_sha256: Some(file_sha256.clone()),
+        ..Default::default()
+    };
+    send_env(offer).await?;
+
+    let tid_ret = transfer_id.clone();
+    tokio::spawn(async move {
+        let emit_progress = |pct: u32, status: &str, fpath: Option<String>| {
+            let _ = tauri::Emitter::emit(
+                &app,
+                "file-transfer-progress",
+                serde_json::json!({
+                    "transfer_id": transfer_id,
+                    "peer_id": peer_id,
+                    "file_name": file_name,
+                    "file_size": file_size,
+                    "progress_percent": pct,
+                    "status": status,
+                    "file_path": fpath,
+                }),
+            );
+        };
+        emit_progress(0, "sending", None);
+
+        let Ok(mut f) = tokio::fs::File::open(&path).await else {
+            emit_progress(0, "error", None);
+            return;
+        };
+        let mut chunk_buf = vec![0u8; CHUNK_BYTES];
+        let mut idx: u32 = 0;
+        loop {
+            let Ok(n) = f.read(&mut chunk_buf).await else {
+                emit_progress(0, "error", None);
+                return;
+            };
+            if n == 0 {
+                break;
+            }
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&chunk_buf[..n]);
+            let chunk_env = WireEnvelope {
+                message_id: uuid::Uuid::new_v4().to_string(),
+                sender_peer_id: sender_peer_id.clone(),
+                recipient_peer_id: peer_id.clone(),
+                timestamp_ms: p2p::now_ms(),
+                payload: format!("chunk:{idx}"),
+                kind: "file_chunk".to_string(),
+                transfer_id: Some(transfer_id.clone()),
+                total_chunks: Some(total_chunks),
+                chunk_index: Some(idx),
+                chunk_data_base64: Some(b64),
+                ..Default::default()
+            };
+            if send_env(chunk_env).await.is_err() {
+                emit_progress(0, "error", None);
+                return;
+            }
+            idx += 1;
+            let pct = ((idx * 100) / total_chunks.max(1)).min(99);
+            emit_progress(pct, "sending", None);
+        }
+
+        let complete_env = WireEnvelope {
+            message_id: uuid::Uuid::new_v4().to_string(),
+            sender_peer_id,
+            recipient_peer_id: peer_id.clone(),
+            timestamp_ms: p2p::now_ms(),
+            payload: format!("[Arquivo enviado: {file_name}]"),
+            kind: "file_complete".to_string(),
+            transfer_id: Some(transfer_id.clone()),
+            file_sha256: Some(file_sha256),
+            ..Default::default()
+        };
+        if send_env(complete_env).await.is_ok() {
+            let stored = storage::StoredMessage {
+                message_id: uuid::Uuid::new_v4().to_string(),
+                peer_id: peer_id.clone(),
+                direction: "out".to_string(),
+                content: format!("[Arquivo enviado: {file_name}] {file_path}"),
+                timestamp_ms: p2p::now_ms(),
+                delivered: true,
+                read_at_ms: None,
+            };
+            let _ = storage::save_p2p_message(&db_path, &stored);
+            emit_progress(100, "completed", Some(file_path));
+        } else {
+            emit_progress(0, "error", None);
+        }
+    });
+
+    Ok(tid_ret)
+}
+
+#[tauri::command]
 fn login_local_account(
     app: AppHandle,
     session: State<'_, SessionState>,
@@ -807,7 +1065,11 @@ pub fn run() {
             list_local_accounts,
             register_local_account,
             login_local_account,
-            logout_local_account
+            logout_local_account,
+            clear_conversation_history,
+            clear_all_history,
+            send_p2p_file_path,
+            open_downloaded_file
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

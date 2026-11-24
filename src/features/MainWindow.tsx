@@ -15,6 +15,7 @@ import {
 } from "../components/AvatarLightboxModal";
 import {
   addManualPeer,
+  clearAllHistory,
   fetchDiscoveredPeers,
   fetchInviteCode,
   fetchLocalNodeInfo,
@@ -42,15 +43,15 @@ function resizeImageToDataUrl(file: File): Promise<string> {
       img.onerror = () => reject(new Error("Imagem inválida."));
       img.onload = () => {
         const canvas = document.createElement("canvas");
-        canvas.width = 160;
-        canvas.height = 160;
+        canvas.width = 512;
+        canvas.height = 512;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           reject(new Error("Canvas indisponível."));
           return;
         }
-        ctx.drawImage(img, 0, 0, 160, 160);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
+        ctx.drawImage(img, 0, 0, 512, 512);
+        resolve(canvas.toDataURL("image/jpeg", 0.9));
       };
       img.src = String(reader.result);
     };
@@ -230,14 +231,51 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
 
       <GlassCard accent>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <AvatarFrame
-            initials={displayName || "LA"}
-            size="lg"
-            status={presence}
-            avatarUrl={avatarUrl}
-            title="Alterar foto de perfil"
-            onClick={() => fileInputRef.current?.click()}
-          />
+          <div style={{ position: "relative", display: "inline-flex" }}>
+            <AvatarFrame
+              initials={displayName || "LA"}
+              size="lg"
+              status={presence}
+              avatarUrl={avatarUrl}
+              title="Clique para ampliar a foto"
+              onClick={() =>
+                setLightboxData({
+                  displayName: displayName || "Você",
+                  personalMessage,
+                  avatarUrl: avatarUrl ?? undefined,
+                  status: presence === "invisible" ? "offline" : presence,
+                })
+              }
+            />
+            <button
+              type="button"
+              title="Alterar foto"
+              aria-label="Alterar foto"
+              onClick={(e) => {
+                e.stopPropagation();
+                fileInputRef.current?.click();
+              }}
+              style={{
+                position: "absolute",
+                right: "-4px",
+                bottom: "-4px",
+                width: "22px",
+                height: "22px",
+                borderRadius: "999px",
+                border: "1px solid rgba(255, 255, 255, 0.35)",
+                background: "rgba(30, 32, 48, 0.9)",
+                color: "#fff",
+                fontSize: "11px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              📷
+            </button>
+          </div>
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
               <input
@@ -562,6 +600,18 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
               Trocar Conta
             </LiAuraButton>
           )}
+          <LiAuraButton
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              if (!window.confirm("Deseja apagar todo o histórico de conversas desta conta?")) return;
+              void clearAllHistory()
+                .then((count) => setFeedback(`Histórico limpo (${count} mensagens removidas).`))
+                .catch((err) => setFeedback(`Erro ao limpar histórico: ${String(err)}`));
+            }}
+          >
+            Limpar Histórico
+          </LiAuraButton>
           <LiAuraButton
             variant="ghost"
             size="sm"

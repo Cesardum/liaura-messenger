@@ -285,3 +285,37 @@ export async function subscribeUiPreferencesUpdated(
     callback(event.payload);
   });
 }
+
+export interface FileTransferProgress {
+  transfer_id: string;
+  peer_id: string;
+  file_name: string;
+  file_size: number;
+  progress_percent: number;
+  status: "sending" | "receiving" | "completed" | "error";
+  file_path?: string | null;
+}
+
+export async function clearConversationHistory(peerId: string): Promise<number> {
+  return invoke<number>("clear_conversation_history", { peerId });
+}
+
+export async function clearAllHistory(): Promise<number> {
+  return invoke<number>("clear_all_history");
+}
+
+export async function sendP2pFilePath(peerId: string, filePath: string): Promise<string> {
+  return invoke<string>("send_p2p_file_path", { peerId, filePath });
+}
+
+export async function openDownloadedFile(filePath: string): Promise<void> {
+  return invoke<void>("open_downloaded_file", { filePath });
+}
+
+export async function subscribeFileTransferProgress(
+  callback: (progress: FileTransferProgress) => void
+): Promise<UnlistenFn> {
+  return listen<FileTransferProgress>("file-transfer-progress", (event) => {
+    callback(event.payload);
+  });
+}

@@ -9,8 +9,13 @@ import { AvatarLightboxModal } from "../components/AvatarLightboxModal";
 import { LIAURA_EMOTICONS, parseEmoticonSegments } from "../services/emoticons";
 import { playLiAuraSound } from "../services/soundEngine";
 import {
+  clearConversationHistory,
   closeCurrentWindow,
   fetchDiscoveredPeers,
+  openDownloadedFile,
+  sendP2pFilePath,
+  subscribeFileTransferProgress,
+  type FileTransferProgress,
   fetchLocalProfile,
   fetchP2pMessages,
   listContacts,
@@ -47,6 +52,21 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
   const [showEmoticons, setShowEmoticons] = useState(false);
   const [shaking, setShaking] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [localLightboxOpen, setLocalLightboxOpen] = useState(false);
+  const [transfers, setTransfers] = useState<Record<string, FileTransferProgress>>({});
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void subscribeFileTransferProgress((prog) => {
+      if (prog.peer_id !== targetPeerId) return;
+      setTransfers((prev) => ({ ...prev, [prog.transfer_id]: prog }));
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [targetPeerId]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -171,11 +191,85 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
             <div className="brand-subtitle">{statusText}</div>
           </div>
         </div>
-        <PresenceBadge status="online" label="Online" />
+        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+          <LiAuraButton
+            variant="ghost"
+            size="sm"
+            title="Limpar histórico desta conversa"
+            onClick={() => {
+              if (!window.confirm(`Limpar todo o histórico da conversa com ${remoteName}?`)) return;
+              void clearConversationHistory(targetPeerId)
+                .then(() => {
+                  setMessages([]);
+                  setStatusText("Histórico da conversa limpo.");
+                })
+                .catch((err) => setStatusText(`Erro ao limpar: ${String(err)}`));
+            }}
+          >
+            🗑️ Limpar Conversa
+          </LiAuraButton>
+          <PresenceBadge status="online" label="Online" />
+        </div>
       </header>
 
       {/* Área de Mensagens */}
       <GlassCard style={{ flex: 1, minHeight: 0 }}>
+        {Object.values(transfers).length > 0 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginBottom: "8px" }}>
+            {Object.values(transfers).map((t) => (
+              <div
+                key={t.transfer_id}
+                style={{
+                  padding: "8px 10px",
+                  borderRadius: "8px",
+                  background: "rgba(124, 58, 237, 0.14)",
+                  border: "1px solid rgba(124, 58, 237, 0.3)",
+                  fontSize: "12px",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                  <span style={{ fontWeight: 600 }}>📎 {t.file_name}</span>
+                  <span>
+                    {t.status === "completed"
+                      ? "100% • Concluído"
+                      : t.status === "error"
+                        ? "Erro"
+                        : `${t.progress_percent}%`}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    height: "5px",
+                    borderRadius: "999px",
+                    background: "rgba(255,255,255,0.12)",
+                    marginTop: "6px",
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${t.progress_percent}%`,
+                      height: "100%",
+                      background: t.status === "error" ? "#ef4444" : "#22c55e",
+                      transition: "width 150ms ease",
+                    }}
+                  />
+                </div>
+                {t.status === "completed" && t.file_path && (
+                  <div style={{ marginTop: "6px" }}>
+                    <LiAuraButton
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void openDownloadedFile(t.file_path!)}
+                    >
+                      Abrir Arquivo
+                    </LiAuraButton>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
         <ul className="peer-list" style={{ flex: 1, paddingRight: "4px" }}>
           {messages.length === 0 ? (
             <li className="brand-subtitle" style={{ padding: "12px 0", textAlign: "center" }}>
@@ -252,6 +346,19 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
       {/* Área de Composição com Avatar Lateral */}
       <GlassCard accent>
         <div style={{ display: "flex", gap: "6px", marginBottom: "2px" }}>
+          <LiAuraButton
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              const filePath = window.prompt("Informe o caminho completo do arquivo (até 100 MB):");
+              if (!filePath || !filePath.trim()) return;
+              void sendP2pFilePath(targetPeerId, filePath.trim())
+                .then(() => setStatusText("Enviando arquivo..."))
+                .catch((err) => setStatusText(`Erro ao enviar arquivo: ${String(err)}`));
+            }}
+          >
+            📎 Arquivo
+          </LiAuraButton>
           <LiAuraButton variant="ghost" size="sm" onClick={() => setShowEmoticons((v) => !v)}>
             😊 Emoticons
           </LiAuraButton>
@@ -271,7 +378,18 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
             style={{ resize: "none", fontFamily: "inherit", flex: 1 }}
           />
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" }}>
-            <AvatarFrame initials={localName} size="md" status="online" avatarUrl={localAvatar} />
+            <div
+              role="button"
+              tabIndex={0}
+              title="Clique para ampliar a foto"
+              style={{ cursor: "pointer", display: "inline-flex" }}
+              onClick={() => setLocalLightboxOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") setLocalLightboxOpen(true);
+              }}
+            >
+              <AvatarFrame initials={localName} size="md" status="online" avatarUrl={localAvatar} />
+            </div>
             <div style={{ display: "flex", gap: "4px" }}>
               <LiAuraButton type="submit" size="sm">
                 Enviar
@@ -292,9 +410,19 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
                 avatarUrl: remoteAvatar ?? undefined,
                 status: "online",
               }
-            : null
+            : localLightboxOpen
+              ? {
+                  displayName: localName,
+                  personalMessage: "Você",
+                  avatarUrl: localAvatar ?? undefined,
+                  status: "online",
+                }
+              : null
         }
-        onClose={() => setLightboxOpen(false)}
+        onClose={() => {
+          setLightboxOpen(false);
+          setLocalLightboxOpen(false);
+        }}
       />
     </main>
   );

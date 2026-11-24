@@ -2529,6 +2529,7 @@ name = "liaura-messenger"
 version = "1.0.0"
 dependencies = [
  "argon2",
+ "base64 0.22.1",
  "futures",
  "libp2p",
  "rusqlite",

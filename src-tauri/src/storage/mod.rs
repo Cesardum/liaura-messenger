@@ -818,6 +818,25 @@ pub fn list_file_transfers(
     Ok(out)
 }
 
+pub fn clear_conversation_history(db_path: &Path, peer_id: &str) -> Result<usize, String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let deleted = conn
+        .execute(
+            "DELETE FROM p2p_messages WHERE peer_id = ?1",
+            params![peer_id],
+        )
+        .map_err(|e| format!("Falha ao limpar histórico da conversa: {e}"))?;
+    Ok(deleted)
+}
+
+pub fn clear_all_history(db_path: &Path) -> Result<usize, String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let deleted = conn
+        .execute("DELETE FROM p2p_messages", [])
+        .map_err(|e| format!("Falha ao limpar histórico geral: {e}"))?;
+    Ok(deleted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -926,6 +945,42 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn clears_conversation_and_all_history() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("liaura-clear-hist-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_path = temp_dir.join("liaura.db");
+        init_database(&db_path).unwrap();
+
+        for (id, peer) in [("m1", "peerA"), ("m2", "peerA"), ("m3", "peerB")] {
+            save_p2p_message(
+                &db_path,
+                &StoredMessage {
+                    message_id: id.to_string(),
+                    peer_id: peer.to_string(),
+                    direction: "out".to_string(),
+                    content: format!("msg {id}"),
+                    timestamp_ms: 1700000000000,
+                    delivered: true,
+                    read_at_ms: None,
+                },
+            )
+            .unwrap();
+        }
+
+        let deleted_a = clear_conversation_history(&db_path, "peerA").unwrap();
+        assert_eq!(deleted_a, 2);
+        assert!(list_p2p_messages(&db_path, "peerA").unwrap().is_empty());
+        assert_eq!(list_p2p_messages(&db_path, "peerB").unwrap().len(), 1);
+
+        let deleted_all = clear_all_history(&db_path).unwrap();
+        assert_eq!(deleted_all, 1);
+        assert!(list_p2p_messages(&db_path, "peerB").unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

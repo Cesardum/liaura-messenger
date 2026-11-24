@@ -1,8 +1,8 @@
 # Progresso do Projeto — LiAura Messenger
 
 **Última atualização:** 2026-11-24  
-**Missão atual:** 024 — Auditoria de segurança, autenticação, criptografia e privacidade  
-**Status:** Concluída pelo executor — aguardando auditoria da Aura (`GO` para Missão 025)
+**Missão atual:** 026 — Desconexão, recuperação, estabilidade e compatibilidade de rede  
+**Status:** Concluída pelo executor — aguardando auditoria da Aura (`GO` para Missão 027)
 
 ## Resumo por Fase
 
@@ -13,7 +13,7 @@
 | Fase 3 — Comunicação e contatos | 009 a 014 | Concluída (`GO` 009–014) |
 | Fase 4 — Arquivos e experiência MSN | 015 a 019 | Concluída (`GO` 015–019) |
 | Fase 5 — Recursos empresariais | 020 a 023 | Concluída (`GO` 020–023) |
-| Fase 6 — Segurança e desempenho | 024 a 026 | 024 concluída (aguardando `GO`); 025–026 pendentes |
+| Fase 6 — Segurança e desempenho | 024 a 026 | 024–025 aprovadas (`GO`); 026 concluída (aguardando `GO`) |
 | Fase 3 — Comunicação e contatos | 009 a 014 | Pendente |
 | Fase 4 — Arquivos e experiência MSN | 015 a 019 | Pendente |
 | Fase 5 — Recursos empresariais | 020 a 023 | Pendente |

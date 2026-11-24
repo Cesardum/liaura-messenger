@@ -106,6 +106,20 @@ fn extract_tcp_port(addr: &Multiaddr) -> Option<u16> {
     })
 }
 
+pub fn compute_reconnect_backoff_ms(attempt: u32) -> u64 {
+    let shift = attempt.min(6);
+    (1000u64.saturating_mul(1u64 << shift)).min(60_000)
+}
+
+pub fn is_virtual_interface_name(iface: &str) -> bool {
+    let lower = iface.trim().to_lowercase();
+    lower == "lo"
+        || lower.starts_with("docker")
+        || lower.starts_with("br-")
+        || lower.starts_with("veth")
+        || lower.starts_with("virbr")
+}
+
 pub fn start_discovery_engine(
     app: Option<AppHandle>,
     db_path: PathBuf,
@@ -395,6 +409,17 @@ mod tests {
     fn formats_short_peer_id() {
         let id = "12D3KooWAbCdEfGhIjKlMnOpQrStUvWxYz1234567890";
         assert_eq!(format_short_peer_id(id), "12D3Ko...567890");
+    }
+
+    #[test]
+    fn computes_exponential_backoff_and_filters_virtual_ifaces() {
+        assert_eq!(compute_reconnect_backoff_ms(0), 1000);
+        assert_eq!(compute_reconnect_backoff_ms(3), 8000);
+        assert_eq!(compute_reconnect_backoff_ms(10), 60_000);
+        assert!(is_virtual_interface_name("docker0"));
+        assert!(is_virtual_interface_name("veth123ab"));
+        assert!(!is_virtual_interface_name("eth0"));
+        assert!(!is_virtual_interface_name("wlan0"));
     }
 
     #[tokio::test]

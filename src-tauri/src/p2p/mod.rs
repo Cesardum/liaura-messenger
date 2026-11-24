@@ -24,7 +24,7 @@ impl NudgeRateLimiter {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct WireEnvelope {
     pub message_id: String,
     pub sender_peer_id: String,
@@ -41,6 +41,22 @@ pub struct WireEnvelope {
     pub profile_status: Option<String>,
     #[serde(default)]
     pub profile_avatar: Option<String>,
+    #[serde(default)]
+    pub transfer_id: Option<String>,
+    #[serde(default)]
+    pub file_name: Option<String>,
+    #[serde(default)]
+    pub file_mime: Option<String>,
+    #[serde(default)]
+    pub file_size: Option<u64>,
+    #[serde(default)]
+    pub total_chunks: Option<u32>,
+    #[serde(default)]
+    pub chunk_index: Option<u32>,
+    #[serde(default)]
+    pub chunk_data_base64: Option<String>,
+    #[serde(default)]
+    pub file_sha256: Option<String>,
 }
 
 fn default_kind() -> String {
@@ -103,6 +119,7 @@ mod tests {
             profile_message: None,
             profile_status: None,
             profile_avatar: None,
+            ..Default::default()
         };
         assert!(validate_incoming_envelope(&peer_id, &env).is_ok());
     }
@@ -122,6 +139,7 @@ mod tests {
             profile_message: None,
             profile_status: None,
             profile_avatar: None,
+            ..Default::default()
         };
         let err = validate_incoming_envelope(&peer_id, &env).unwrap_err();
         assert!(err.contains("Spoofing detectado"));
@@ -142,6 +160,7 @@ mod tests {
             profile_message: None,
             profile_status: None,
             profile_avatar: None,
+            ..Default::default()
         };
         assert!(validate_incoming_envelope(&peer_id, &env).is_err());
     }

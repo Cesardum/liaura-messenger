@@ -28,6 +28,66 @@ pub struct ContactOrgAssignment {
     pub extension_code: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnterprisePolicies {
+    pub allow_file_transfer: bool,
+    pub max_file_size_mb: u64,
+    pub blocked_file_extensions: Vec<String>,
+    pub allow_voice_and_video: bool,
+    pub allow_external_lan_peers: bool,
+    pub retention_days: u32,
+}
+
+impl Default for EnterprisePolicies {
+    fn default() -> Self {
+        Self {
+            allow_file_transfer: true,
+            max_file_size_mb: 100,
+            blocked_file_extensions: vec![
+                ".exe".to_string(),
+                ".bat".to_string(),
+                ".cmd".to_string(),
+                ".ps1".to_string(),
+                ".vbs".to_string(),
+            ],
+            allow_voice_and_video: true,
+            allow_external_lan_peers: true,
+            retention_days: 90,
+        }
+    }
+}
+
+pub fn can_update_policies(role: &str) -> bool {
+    role.trim().eq_ignore_ascii_case("admin")
+}
+
+pub fn enforce_file_policy(
+    policies: &EnterprisePolicies,
+    file_name: &str,
+    file_size_bytes: u64,
+) -> Result<(), String> {
+    if !policies.allow_file_transfer {
+        return Err(
+            "Transferência de arquivos desabilitada pela política empresarial.".to_string(),
+        );
+    }
+    let max_bytes = policies.max_file_size_mb * 1024 * 1024;
+    if file_size_bytes > max_bytes {
+        return Err(
+            "Arquivo excede o tamanho máximo permitido pela política empresarial.".to_string(),
+        );
+    }
+    let lower = file_name.trim().to_lowercase();
+    for ext in &policies.blocked_file_extensions {
+        if lower.ends_with(&ext.to_lowercase()) {
+            return Err(format!(
+                "Extensão bloqueada pela política empresarial: {ext}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn init_enterprise_tables(db_path: &Path) -> Result<(), String> {
     let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
     conn.execute_batch(
@@ -213,6 +273,13 @@ mod tests {
             },
         )
         .unwrap();
+
+        let policies = EnterprisePolicies::default();
+        assert!(enforce_file_policy(&policies, "malware.exe", 1024).is_err());
+        assert!(enforce_file_policy(&policies, "script.bat", 1024).is_err());
+        assert!(enforce_file_policy(&policies, "relatorio.pdf", 1024).is_ok());
+        assert!(can_update_policies("admin"));
+        assert!(!can_update_policies("member"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

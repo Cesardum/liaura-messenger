@@ -182,6 +182,7 @@ async fn send_p2p_message(
         profile_name: None,
         profile_message: None,
         profile_status: None,
+        profile_avatar: None,
     };
 
     let stored = StoredMessage {
@@ -236,6 +237,7 @@ async fn send_p2p_nudge(
         profile_name: None,
         profile_message: None,
         profile_status: None,
+        profile_avatar: None,
     };
     let (reply_tx, reply_rx) = oneshot::channel();
     state
@@ -392,6 +394,7 @@ async fn send_friend_request(
         profile_name: prof.as_ref().map(|p| p.display_name.clone()),
         profile_message: prof.as_ref().map(|p| p.personal_message.clone()),
         profile_status: prof.as_ref().map(|p| p.status.clone()),
+        profile_avatar: None,
     };
     let (tx, _rx) = oneshot::channel();
     let _ = state
@@ -431,6 +434,7 @@ async fn respond_friend_request(
                 profile_name: None,
                 profile_message: None,
                 profile_status: None,
+                profile_avatar: None,
             };
             let (tx, _rx) = oneshot::channel();
             let _ = state

@@ -39,6 +39,8 @@ pub struct WireEnvelope {
     pub profile_message: Option<String>,
     #[serde(default)]
     pub profile_status: Option<String>,
+    #[serde(default)]
+    pub profile_avatar: Option<String>,
 }
 
 fn default_kind() -> String {
@@ -100,6 +102,7 @@ mod tests {
             profile_name: None,
             profile_message: None,
             profile_status: None,
+            profile_avatar: None,
         };
         assert!(validate_incoming_envelope(&peer_id, &env).is_ok());
     }
@@ -118,6 +121,7 @@ mod tests {
             profile_name: None,
             profile_message: None,
             profile_status: None,
+            profile_avatar: None,
         };
         let err = validate_incoming_envelope(&peer_id, &env).unwrap_err();
         assert!(err.contains("Spoofing detectado"));
@@ -137,6 +141,7 @@ mod tests {
             profile_name: None,
             profile_message: None,
             profile_status: None,
+            profile_avatar: None,
         };
         assert!(validate_incoming_envelope(&peer_id, &env).is_err());
     }

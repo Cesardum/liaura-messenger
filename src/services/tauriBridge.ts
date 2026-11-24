@@ -28,6 +28,7 @@ export interface DiscoveredPeer {
   display_name?: string | null;
   personal_message?: string | null;
   status?: string | null;
+  avatar_data_url?: string | null;
   addresses: string[];
   source: string;
   last_seen_epoch: number;
@@ -257,6 +258,14 @@ export async function respondFriendRequest(
   accept: boolean
 ): Promise<void> {
   return invoke<void>("respond_friend_request", { peerId, accept });
+}
+
+export async function subscribeContactsUpdated(
+  callback: (peerId: string) => void
+): Promise<UnlistenFn> {
+  return listen<string>("contacts://updated", (event) => {
+    callback(event.payload);
+  });
 }
 
 export async function fetchUiPreferences(): Promise<UiPreferences> {

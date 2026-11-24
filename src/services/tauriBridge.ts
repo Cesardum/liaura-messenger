@@ -46,6 +46,13 @@ export interface WireAck {
   reason: string | null;
 }
 
+export interface LocalProfile {
+  display_name: string;
+  personal_message: string;
+  status: string;
+  updated_at_ms: number;
+}
+
 export function getWindowParam(search: string): string | null {
   const params = new URLSearchParams(search);
   return params.get("window");
@@ -131,5 +138,21 @@ export async function subscribeMessageDelivered(
 ): Promise<UnlistenFn> {
   return listen<WireAck>("p2p://message-delivered", (event) => {
     callback(event.payload);
+  });
+}
+
+export async function fetchLocalProfile(): Promise<LocalProfile> {
+  return invoke<LocalProfile>("get_local_profile");
+}
+
+export async function saveLocalProfile(
+  displayName: string,
+  personalMessage: string,
+  status: string
+): Promise<LocalProfile> {
+  return invoke<LocalProfile>("update_local_profile", {
+    displayName,
+    personalMessage,
+    status,
   });
 }

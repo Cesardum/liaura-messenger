@@ -626,6 +626,23 @@ pub fn update_contact_presence(
     Ok(())
 }
 
+pub fn update_contact_avatar(
+    db_path: &Path,
+    peer_id: &str,
+    avatar_data_url: &str,
+) -> Result<(), String> {
+    if is_peer_blocked(db_path, peer_id) {
+        return Ok(());
+    }
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "UPDATE contacts SET avatar_data_url = ?1 WHERE peer_id = ?2 AND relationship_status != 'blocked'",
+        params![avatar_data_url, peer_id],
+    )
+    .map_err(|e| format!("Falha ao atualizar avatar do contato: {e}"))?;
+    Ok(())
+}
+
 pub fn create_chat_group(db_path: &Path, group: &ChatGroup) -> Result<(), String> {
     let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
     conn.execute(

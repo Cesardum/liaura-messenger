@@ -15,6 +15,7 @@ import {
   listContacts,
   sendP2pMessage,
   sendP2pNudge,
+  subscribeContactsUpdated,
   subscribeMessageDelivered,
   subscribeMessageReceived,
   subscribeNudgeReceived,
@@ -87,6 +88,16 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
       setShaking(true);
       playLiAuraSound("nudge", "online", false);
       setTimeout(() => setShaking(false), 500);
+    }).then((fn) => unlisteners.push(fn));
+
+    subscribeContactsUpdated(() => {
+      if (!active) return;
+      void listContacts().then((contacts) => {
+        if (!active) return;
+        const c = contacts.find((x) => x.peer_id === targetPeerId);
+        if (c?.display_name) setRemoteName(c.display_name);
+        if (c?.avatar_data_url) setRemoteAvatar(c.avatar_data_url);
+      });
     }).then((fn) => unlisteners.push(fn));
 
     return () => {

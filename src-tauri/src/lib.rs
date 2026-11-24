@@ -10,8 +10,13 @@ pub mod storage;
 pub mod window_manager;
 
 use discovery::{DiscoveredPeer, DiscoveryCommand, DiscoveryState, LocalNodeInfo};
+use libp2p::PeerId;
+use p2p::{now_ms, WireAck, WireEnvelope, MAX_PAYLOAD_BYTES};
 use serde::Serialize;
+use storage::StoredMessage;
 use tauri::{AppHandle, Manager, State};
+use tokio::sync::oneshot;
+use uuid::Uuid;
 
 #[derive(Debug, Serialize)]
 pub struct AppStatus {
@@ -87,13 +92,83 @@ async fn add_manual_peer(
     Ok(addr_str)
 }
 
+#[tauri::command]
+async fn send_p2p_message(
+    state: State<'_, DiscoveryState>,
+    target_peer_id: String,
+    content: String,
+) -> Result<WireAck, String> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_PAYLOAD_BYTES {
+        return Err("Mensagem vazia ou acima do limite permitido.".to_string());
+    }
+    let peer_id: PeerId = target_peer_id
+        .trim()
+        .parse()
+        .map_err(|_| "PeerId de destino inválido.".to_string())?;
+
+    let sender_peer_id = state
+        .local_info
+        .read()
+        .map(|g| g.peer_id.clone())
+        .map_err(|_| "Falha ao ler PeerId local".to_string())?;
+
+    let message_id = Uuid::new_v4().to_string();
+    let ts = now_ms();
+    let envelope = WireEnvelope {
+        message_id: message_id.clone(),
+        sender_peer_id,
+        recipient_peer_id: target_peer_id.clone(),
+        timestamp_ms: ts,
+        payload: trimmed.to_string(),
+    };
+
+    let stored = StoredMessage {
+        message_id,
+        peer_id: target_peer_id,
+        direction: "out".to_string(),
+        content: trimmed.to_string(),
+        timestamp_ms: ts,
+        delivered: false,
+    };
+    storage::save_p2p_message(&state.db_path, &stored)?;
+
+    let (reply_tx, reply_rx) = oneshot::channel();
+    state
+        .cmd_tx
+        .send(DiscoveryCommand::SendMessage {
+            target_peer_id: peer_id,
+            envelope,
+            reply_tx,
+        })
+        .await
+        .map_err(|_| "Motor P2P indisponível".to_string())?;
+
+    reply_rx
+        .await
+        .map_err(|_| "Canal de confirmação encerrado".to_string())?
+}
+
+#[tauri::command]
+fn get_p2p_messages(
+    state: State<'_, DiscoveryState>,
+    peer_id: String,
+) -> Result<Vec<StoredMessage>, String> {
+    storage::list_p2p_messages(&state.db_path, peer_id.trim())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let handle = app.handle().clone();
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .map_err(|e| std::io::Error::other(format!("Erro app_data_dir: {e}")))?;
+            let db_path = data_dir.join("liaura.db");
             let discovery_state = tauri::async_runtime::block_on(async {
-                discovery::start_discovery_engine(Some(handle))
+                discovery::start_discovery_engine(Some(handle), db_path)
             })
             .map_err(|e| std::io::Error::other(format!("Erro ao iniciar motor LAN: {e}")))?;
             app.manage(discovery_state);
@@ -115,7 +190,9 @@ pub fn run() {
             get_open_windows,
             get_local_node_info,
             get_discovered_peers,
-            add_manual_peer
+            add_manual_peer,
+            send_p2p_message,
+            get_p2p_messages
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

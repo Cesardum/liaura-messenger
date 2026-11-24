@@ -100,7 +100,10 @@ pub fn init_database(db_path: &Path) -> Result<String, String> {
     let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
 
     conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS app_meta (
+        "PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE IF NOT EXISTS app_meta (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );

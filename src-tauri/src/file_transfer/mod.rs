@@ -6,6 +6,39 @@ use std::path::{Path, PathBuf};
 
 pub const CHUNK_SIZE_BYTES: usize = 64 * 1024;
 pub const LIAURA_FILE_PROTOCOL: &str = "/liaura/file/1.0.0";
+pub const MAX_CONCURRENT_TRANSFERS: usize = 3;
+
+#[derive(Debug, Default)]
+pub struct TransferScheduler {
+    active_ids: Vec<String>,
+    queued_ids: Vec<String>,
+}
+
+impl TransferScheduler {
+    pub fn enqueue(&mut self, transfer_id: &str) -> bool {
+        if self.active_ids.len() < MAX_CONCURRENT_TRANSFERS {
+            self.active_ids.push(transfer_id.to_string());
+            true
+        } else {
+            self.queued_ids.push(transfer_id.to_string());
+            false
+        }
+    }
+
+    pub fn complete(&mut self, transfer_id: &str) -> Option<String> {
+        self.active_ids.retain(|id| id != transfer_id);
+        if self.active_ids.len() < MAX_CONCURRENT_TRANSFERS && !self.queued_ids.is_empty() {
+            let next = self.queued_ids.remove(0);
+            self.active_ids.push(next.clone());
+            return Some(next);
+        }
+        None
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.active_ids.len()
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileOffer {
@@ -184,6 +217,14 @@ mod tests {
         append_chunk_to_part(&bad_part, b"adulterado").unwrap();
         assert!(finalize_part_with_sha256(&bad_part, &dir.join("bad.bin"), &hash).is_err());
         assert!(!bad_part.exists());
+
+        let mut sched = TransferScheduler::default();
+        assert!(sched.enqueue("t1"));
+        assert!(sched.enqueue("t2"));
+        assert!(sched.enqueue("t3"));
+        assert!(!sched.enqueue("t4"));
+        assert_eq!(sched.active_count(), 3);
+        assert_eq!(sched.complete("t1").as_deref(), Some("t4"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

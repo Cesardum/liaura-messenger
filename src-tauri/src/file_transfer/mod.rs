@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fs::File;
-use std::io::Read;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const CHUNK_SIZE_BYTES: usize = 64 * 1024;
@@ -95,6 +95,45 @@ pub fn compute_file_sha256(path: &Path) -> Result<String, String> {
         .collect())
 }
 
+/// Anexa um chunk ao arquivo temporário `.part` e retorna o total de bytes gravados.
+pub fn append_chunk_to_part(part_path: &Path, chunk: &[u8]) -> Result<u64, String> {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(part_path)
+        .map_err(|e| format!("Falha ao abrir .part: {e}"))?;
+    file.write_all(chunk)
+        .map_err(|e| format!("Falha ao gravar chunk: {e}"))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("Falha ao ler metadados .part: {e}"))?;
+    Ok(meta.len())
+}
+
+/// Verifica SHA-256 do `.part` antes de renomear para o destino final; descarta se corrompido.
+pub fn finalize_part_with_sha256(
+    part_path: &Path,
+    final_path: &Path,
+    expected_sha256: &str,
+) -> Result<(), String> {
+    let actual = compute_file_sha256(part_path)?;
+    if !actual.eq_ignore_ascii_case(expected_sha256.trim()) {
+        let _ = std::fs::remove_file(part_path);
+        return Err("Integridade SHA-256 falhou: arquivo descartado.".to_string());
+    }
+    std::fs::rename(part_path, final_path)
+        .map_err(|e| format!("Falha ao finalizar arquivo: {e}"))?;
+    Ok(())
+}
+
+/// Remove arquivo `.part` incompleto em caso de cancelamento definitivo.
+pub fn cancel_and_cleanup_part(part_path: &Path) -> Result<(), String> {
+    if part_path.exists() {
+        std::fs::remove_file(part_path).map_err(|e| format!("Falha ao limpar .part: {e}"))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +171,19 @@ mod tests {
         std::fs::write(&f, b"liaura").unwrap();
         let hash = compute_file_sha256(&f).unwrap();
         assert_eq!(hash.len(), 64);
+
+        let part = dir.join("recv.bin.part");
+        let final_ok = dir.join("recv.bin");
+        append_chunk_to_part(&part, b"lia").unwrap();
+        let offset = append_chunk_to_part(&part, b"ura").unwrap();
+        assert_eq!(offset, 6);
+        finalize_part_with_sha256(&part, &final_ok, &hash).expect("SHA-256 deve conferir");
+        assert!(final_ok.exists());
+
+        let bad_part = dir.join("bad.bin.part");
+        append_chunk_to_part(&bad_part, b"adulterado").unwrap();
+        assert!(finalize_part_with_sha256(&bad_part, &dir.join("bad.bin"), &hash).is_err());
+        assert!(!bad_part.exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

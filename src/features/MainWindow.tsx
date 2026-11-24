@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   AvatarFrame,
   BrandHeader,
@@ -12,16 +12,43 @@ import {
 import {
   addManualPeer,
   fetchDiscoveredPeers,
+  fetchInviteCode,
   fetchLocalNodeInfo,
   fetchLocalProfile,
   openSecondaryWindow,
   saveLocalProfile,
   saveUiPreferences,
+  sendFriendRequest,
   subscribePeerDiscovered,
   subscribePeerExpired,
   type DiscoveredPeer,
   type LocalNodeInfo,
 } from "../services/tauriBridge";
+
+function resizeImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Falha ao ler imagem."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Imagem inválida."));
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 160;
+        canvas.height = 160;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas indisponível."));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, 160, 160);
+        resolve(canvas.toDataURL("image/webp", 0.85));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function MainWindow() {
   const [nodeInfo, setNodeInfo] = useState<LocalNodeInfo | null>(null);
@@ -29,8 +56,10 @@ export function MainWindow() {
   const [displayName, setDisplayName] = useState("Usuário LiAura");
   const [personalMessage, setPersonalMessage] = useState("");
   const [presence, setPresence] = useState<PresenceStatus>("online");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [showManualPanel, setShowManualPanel] = useState(false);
+  const [showAddPanel, setShowAddPanel] = useState(false);
+  const [inviteInput, setInviteInput] = useState("");
   const [manualAddr, setManualAddr] = useState("");
   const [feedback, setFeedback] = useState("");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -38,6 +67,7 @@ export function MainWindow() {
   const [lanExpanded, setLanExpanded] = useState(true);
   const [favExpanded, setFavExpanded] = useState(false);
   const [offlineExpanded, setOfflineExpanded] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -53,6 +83,7 @@ export function MainWindow() {
         setDisplayName(profile.display_name);
         setPersonalMessage(profile.personal_message);
         setPresence((profile.status as PresenceStatus) || "online");
+        setAvatarUrl(profile.avatar_data_url ?? null);
       })
       .catch((err) => {
         if (active) setFeedback(`Erro ao iniciar: ${String(err)}`);
@@ -81,12 +112,26 @@ export function MainWindow() {
   const persistProfile = async (
     nextName = displayName,
     nextMsg = personalMessage,
-    nextStatus = presence
+    nextStatus = presence,
+    nextAvatar = avatarUrl
   ) => {
     try {
-      await saveLocalProfile(nextName, nextMsg, nextStatus);
+      await saveLocalProfile(nextName, nextMsg, nextStatus, nextAvatar, null);
     } catch {
-      // Silencioso em ambiente sem Tauri (ex.: testes unitários)
+      // Silencioso em ambiente sem Tauri
+    }
+  };
+
+  const handleAvatarSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const resized = await resizeImageToDataUrl(file);
+      setAvatarUrl(resized);
+      await persistProfile(displayName, personalMessage, presence, resized);
+      setFeedback("Foto de perfil atualizada.");
+    } catch (err) {
+      setFeedback(`Erro ao atualizar foto: ${String(err)}`);
     }
   };
 
@@ -101,10 +146,33 @@ export function MainWindow() {
     );
   }, [peers, searchQuery]);
 
-  const handleCopyId = () => {
-    if (!nodeInfo?.peer_id) return;
-    void navigator.clipboard?.writeText(nodeInfo.peer_id);
-    setFeedback("PeerId copiado.");
+  const handleCopyInvite = async () => {
+    try {
+      const code = await fetchInviteCode();
+      await navigator.clipboard?.writeText(code);
+      setFeedback("Convite copiado!");
+    } catch {
+      if (nodeInfo?.peer_id) {
+        void navigator.clipboard?.writeText(nodeInfo.peer_id);
+        setFeedback("PeerId copiado!");
+      }
+    }
+  };
+
+  const handleInviteSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const raw = inviteInput.trim();
+    if (!raw) return;
+    const peerPart = raw.startsWith("liaura://invite/")
+      ? raw.replace("liaura://invite/", "").split("?")[0]
+      : raw;
+    try {
+      await sendFriendRequest(peerPart, "");
+      setFeedback("Solicitação enviada.");
+      setInviteInput("");
+    } catch (err) {
+      setFeedback(`Convite inválido: ${String(err)}`);
+    }
   };
 
   const handleManualConnect = async (e: FormEvent) => {
@@ -121,6 +189,14 @@ export function MainWindow() {
 
   return (
     <main className="app-shell">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        style={{ display: "none" }}
+        onChange={(e) => void handleAvatarSelected(e)}
+      />
+
       {/* Zona 1: Cabeçalho MSN */}
       <BrandHeader
         subtitle={
@@ -129,12 +205,19 @@ export function MainWindow() {
             : "Iniciando nó LAN..."
         }
         statusLabel={nodeInfo?.status ?? "Iniciando"}
-        onCopyId={handleCopyId}
+        onCopyId={() => void handleCopyInvite()}
       />
 
       <GlassCard accent>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <AvatarFrame initials={displayName || "LA"} size="lg" status={presence} />
+          <AvatarFrame
+            initials={displayName || "LA"}
+            size="lg"
+            status={presence}
+            avatarUrl={avatarUrl}
+            title="Alterar foto de perfil"
+            onClick={() => fileInputRef.current?.click()}
+          />
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
               <input
@@ -156,7 +239,7 @@ export function MainWindow() {
                 value={presence}
                 onChange={(next) => {
                   setPresence(next);
-                  void persistProfile(displayName, personalMessage, next);
+                  void persistProfile(displayName, personalMessage, next, avatarUrl);
                 }}
               />
             </div>
@@ -171,34 +254,54 @@ export function MainWindow() {
         </div>
       </GlassCard>
 
-      {/* Zona 2: Busca & Ações Rápidas */}
-      <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+      {/* Zona 2: Busca & Convite / Adição */}
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
         <LiAuraInput
           aria-label="Buscar contatos"
           placeholder="Filtrar por nome ou PeerId..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
         />
-        <LiAuraButton
-          variant="secondary"
-          size="sm"
-          onClick={() => setShowManualPanel((v) => !v)}
-          title="Conexão Manual LAN"
-        >
-          {showManualPanel ? "Fechar" : "+ IP"}
-        </LiAuraButton>
+        <div style={{ display: "flex", gap: "6px" }}>
+          <LiAuraButton
+            variant="secondary"
+            size="sm"
+            style={{ flex: 1 }}
+            onClick={() => void handleCopyInvite()}
+          >
+            🔗 Meu Convite
+          </LiAuraButton>
+          <LiAuraButton
+            variant="primary"
+            size="sm"
+            style={{ flex: 1 }}
+            onClick={() => setShowAddPanel((v) => !v)}
+          >
+            {showAddPanel ? "Fechar" : "+ Adicionar"}
+          </LiAuraButton>
+        </div>
       </div>
 
-      {showManualPanel && (
-        <GlassCard>
-          <div className="card-title">Conexão Manual LAN (IP:Porta)</div>
+      {showAddPanel && (
+        <GlassCard accent>
+          <div className="card-title">Adicionar Contato</div>
+          <form className="manual-form" onSubmit={(e) => void handleInviteSubmit(e)}>
+            <LiAuraInput
+              placeholder="Colar liaura://invite/..."
+              value={inviteInput}
+              onChange={(e) => setInviteInput(e.target.value)}
+            />
+            <LiAuraButton type="submit" size="sm">
+              Enviar
+            </LiAuraButton>
+          </form>
           <form className="manual-form" onSubmit={(e) => void handleManualConnect(e)}>
             <LiAuraInput
-              placeholder="192.168.1.10:4001"
+              placeholder="Fallback LAN: IP:Porta"
               value={manualAddr}
               onChange={(e) => setManualAddr(e.target.value)}
             />
-            <LiAuraButton type="submit" size="sm">
+            <LiAuraButton type="submit" variant="secondary" size="sm">
               Conectar
             </LiAuraButton>
           </form>

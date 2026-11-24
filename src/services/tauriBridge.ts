@@ -51,6 +51,9 @@ export interface LocalProfile {
   display_name: string;
   personal_message: string;
   status: string;
+  avatar_data_url?: string | null;
+  email?: string | null;
+  email_verified?: boolean;
   updated_at_ms: number;
 }
 
@@ -161,13 +164,28 @@ export async function fetchLocalProfile(): Promise<LocalProfile> {
 export async function saveLocalProfile(
   displayName: string,
   personalMessage: string,
-  status: string
+  status: string,
+  avatarDataUrl: string | null = null,
+  email: string | null = null
 ): Promise<LocalProfile> {
   return invoke<LocalProfile>("update_local_profile", {
     displayName,
     personalMessage,
     status,
+    avatarDataUrl,
+    email,
   });
+}
+
+export async function fetchInviteCode(): Promise<string> {
+  return invoke<string>("get_invite_code");
+}
+
+export async function sendFriendRequest(
+  peerId: string,
+  displayName: string
+): Promise<void> {
+  return invoke<void>("send_friend_request", { peerId, displayName });
 }
 
 export async function fetchUiPreferences(): Promise<UiPreferences> {

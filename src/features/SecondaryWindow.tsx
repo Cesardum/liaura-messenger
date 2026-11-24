@@ -5,6 +5,7 @@ import {
   LiAuraButton,
   PresenceBadge,
 } from "../components";
+import { AvatarLightboxModal } from "../components/AvatarLightboxModal";
 import { LIAURA_EMOTICONS, parseEmoticonSegments } from "../services/emoticons";
 import { playLiAuraSound } from "../services/soundEngine";
 import {
@@ -45,6 +46,7 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
   const [statusText, setStatusText] = useState("Conectado");
   const [showEmoticons, setShowEmoticons] = useState(false);
   const [shaking, setShaking] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -147,12 +149,23 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
       {/* Cabeçalho MSN Clássico */}
       <header className="brand-header">
         <div className="brand-title">
-          <AvatarFrame
-            initials={remoteName}
-            size="md"
-            status="online"
-            avatarUrl={remoteAvatar}
-          />
+          <div
+            role="button"
+            tabIndex={0}
+            title="Clique para ampliar a foto"
+            style={{ cursor: "pointer", display: "inline-flex" }}
+            onClick={() => setLightboxOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") setLightboxOpen(true);
+            }}
+          >
+            <AvatarFrame
+              initials={remoteName}
+              size="md"
+              status="online"
+              avatarUrl={remoteAvatar}
+            />
+          </div>
           <div>
             <div className="brand-name">{remoteName}</div>
             <div className="brand-subtitle">{statusText}</div>
@@ -270,6 +283,19 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
           </div>
         </form>
       </GlassCard>
+      <AvatarLightboxModal
+        data={
+          lightboxOpen
+            ? {
+                displayName: remoteName,
+                personalMessage: statusText,
+                avatarUrl: remoteAvatar ?? undefined,
+                status: "online",
+              }
+            : null
+        }
+        onClose={() => setLightboxOpen(false)}
+      />
     </main>
   );
 }

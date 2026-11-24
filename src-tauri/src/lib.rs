@@ -7,6 +7,7 @@ pub mod messaging;
 pub mod p2p;
 pub mod presence;
 pub mod storage;
+pub mod tray;
 pub mod window_manager;
 
 use discovery::{DiscoveredPeer, DiscoveryCommand, DiscoveryState, LocalNodeInfo};
@@ -413,9 +414,17 @@ pub fn run() {
             })
             .map_err(|e| std::io::Error::other(format!("Erro ao iniciar motor LAN: {e}")))?;
             app.manage(discovery_state);
+            tray::setup_tray(app.handle())
+                .map_err(|e| std::io::Error::other(format!("Erro ao iniciar bandeja: {e}")))?;
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    let _ = window.hide();
+                    api.prevent_close();
+                }
+            }
             if let tauri::WindowEvent::Destroyed = event {
                 let app = window.app_handle();
                 let _ = tauri::Emitter::emit(

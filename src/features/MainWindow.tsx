@@ -149,15 +149,17 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
   };
 
   const filteredPeers = useMemo(() => {
+    const contactIds = new Set(contacts.map((c) => c.peer_id));
+    const nonContacts = peers.filter((p) => !contactIds.has(p.peer_id));
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return peers;
-    return peers.filter(
+    if (!q) return nonContacts;
+    return nonContacts.filter(
       (p) =>
         p.peer_id.toLowerCase().includes(q) ||
         p.short_peer_id.toLowerCase().includes(q) ||
         p.addresses.some((a) => a.toLowerCase().includes(q))
     );
-  }, [peers, searchQuery]);
+  }, [peers, contacts, searchQuery]);
 
   const handleCopyInvite = async () => {
     try {

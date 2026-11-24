@@ -440,7 +440,7 @@ pub fn update_local_profile(db_path: &Path, profile: &LocalProfile) -> Result<()
             display_name = excluded.display_name,
             personal_message = excluded.personal_message,
             status = excluded.status,
-            avatar_data_url = excluded.avatar_data_url,
+            avatar_data_url = COALESCE(excluded.avatar_data_url, local_profile.avatar_data_url),
             updated_at_ms = excluded.updated_at_ms",
         params![
             profile.display_name.trim(),
@@ -549,7 +549,7 @@ pub fn upsert_contact(db_path: &Path, c: &ContactRecord) -> Result<(), String> {
          ON CONFLICT(peer_id) DO UPDATE SET
             display_name = excluded.display_name,
             personal_message = excluded.personal_message,
-            avatar_data_url = excluded.avatar_data_url,
+            avatar_data_url = COALESCE(excluded.avatar_data_url, contacts.avatar_data_url),
             group_name = excluded.group_name,
             relationship_status = excluded.relationship_status,
             fingerprint_verified = excluded.fingerprint_verified,

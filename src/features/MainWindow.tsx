@@ -10,6 +10,10 @@ import {
   type PresenceStatus,
 } from "../components";
 import {
+  AvatarLightboxModal,
+  type AvatarLightboxData,
+} from "../components/AvatarLightboxModal";
+import {
   addManualPeer,
   fetchDiscoveredPeers,
   fetchInviteCode,
@@ -38,15 +42,15 @@ function resizeImageToDataUrl(file: File): Promise<string> {
       img.onerror = () => reject(new Error("Imagem inválida."));
       img.onload = () => {
         const canvas = document.createElement("canvas");
-        canvas.width = 64;
-        canvas.height = 64;
+        canvas.width = 160;
+        canvas.height = 160;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           reject(new Error("Canvas indisponível."));
           return;
         }
-        ctx.drawImage(img, 0, 0, 64, 64);
-        resolve(canvas.toDataURL("image/jpeg", 0.65));
+        ctx.drawImage(img, 0, 0, 160, 160);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
       };
       img.src = String(reader.result);
     };
@@ -58,6 +62,7 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
   const [nodeInfo, setNodeInfo] = useState<LocalNodeInfo | null>(null);
   const [peers, setPeers] = useState<DiscoveredPeer[]>([]);
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
+  const [lightboxData, setLightboxData] = useState<AvatarLightboxData | null>(null);
   const [displayName, setDisplayName] = useState("Usuário LiAura");
   const [personalMessage, setPersonalMessage] = useState("");
   const [presence, setPresence] = useState<PresenceStatus>("online");
@@ -472,12 +477,39 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
                       }
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                        <AvatarFrame
-                          initials={c.display_name}
-                          size="sm"
-                          status="online"
-                          avatarUrl={c.avatar_data_url}
-                        />
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          title="Clique para ampliar a foto"
+                          style={{ cursor: "pointer", display: "inline-flex" }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLightboxData({
+                              displayName: c.display_name,
+                              personalMessage: c.personal_message,
+                              avatarUrl: c.avatar_data_url ?? undefined,
+                              status: "online",
+                            });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.stopPropagation();
+                              setLightboxData({
+                                displayName: c.display_name,
+                                personalMessage: c.personal_message,
+                                avatarUrl: c.avatar_data_url ?? undefined,
+                                status: "online",
+                              });
+                            }
+                          }}
+                        >
+                          <AvatarFrame
+                            initials={c.display_name}
+                            size="sm"
+                            status="online"
+                            avatarUrl={c.avatar_data_url}
+                          />
+                        </div>
                         <div>
                           <div className="meta-value" style={{ fontSize: "12px" }}>
                             {c.display_name}
@@ -549,6 +581,7 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
           </LiAuraButton>
         </div>
       </footer>
+      <AvatarLightboxModal data={lightboxData} onClose={() => setLightboxData(null)} />
     </main>
   );
 }

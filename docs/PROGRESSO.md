@@ -1,15 +1,16 @@
 # Progresso do Projeto — LiAura Messenger
 
 **Última atualização:** 2026-11-24  
-**Missão atual:** 008 — Temas, transparências, animações e personalização  
-**Status:** Concluída pelo executor — aguardando auditoria da Aura (`GO` para Missão 009)
+**Missão atual:** 010 — Solicitações de amizade, aceite e bloqueios  
+**Status:** Concluída pelo executor — aguardando auditoria da Aura (`GO` para Missão 011)
 
 ## Resumo por Fase
 
 | Fase | Missões | Status |
 | :--- | :--- | :--- |
 | Fase 1 — Fundação e viabilidade | 001 a 004 | Concluída (`GO` 001–004) |
-| Fase 2 — Identidade visual | 005 a 008 | 005–007 aprovadas (`GO`); 008 concluída (aguardando `GO`) |
+| Fase 2 — Identidade visual | 005 a 008 | Concluída (`GO` 005–008) |
+| Fase 3 — Comunicação e contatos | 009 a 014 | 009 aprovada (`GO`); 010 concluída (aguardando `GO`); 011–014 pendentes |
 | Fase 3 — Comunicação e contatos | 009 a 014 | Pendente |
 | Fase 4 — Arquivos e experiência MSN | 015 a 019 | Pendente |
 | Fase 5 — Recursos empresariais | 020 a 023 | Pendente |

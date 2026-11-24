@@ -32,6 +32,18 @@ pub struct UiPreferences {
     pub animations_enabled: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ContactRecord {
+    pub peer_id: String,
+    pub display_name: String,
+    pub personal_message: String,
+    pub avatar_data_url: Option<String>,
+    pub group_name: String,
+    pub relationship_status: String,
+    pub fingerprint_verified: bool,
+    pub last_seen_ms: u64,
+}
+
 impl Default for UiPreferences {
     fn default() -> Self {
         Self {
@@ -80,6 +92,16 @@ pub fn init_database(db_path: &Path) -> Result<String, String> {
             glass_intensity TEXT NOT NULL,
             compact_mode INTEGER NOT NULL,
             animations_enabled INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS contacts (
+            peer_id TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            personal_message TEXT NOT NULL,
+            avatar_data_url TEXT,
+            group_name TEXT NOT NULL,
+            relationship_status TEXT NOT NULL,
+            fingerprint_verified INTEGER NOT NULL DEFAULT 0,
+            last_seen_ms INTEGER NOT NULL
         );",
     )
     .map_err(|e| format!("Falha ao criar tabelas SQLite: {e}"))?;
@@ -278,6 +300,103 @@ pub fn update_ui_preferences(db_path: &Path, prefs: &UiPreferences) -> Result<()
     Ok(())
 }
 
+pub fn list_contacts(db_path: &Path) -> Result<Vec<ContactRecord>, String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT peer_id, display_name, personal_message, avatar_data_url, group_name, relationship_status, fingerprint_verified, last_seen_ms
+             FROM contacts ORDER BY display_name ASC",
+        )
+        .map_err(|e| format!("Falha ao preparar consulta contacts: {e}"))?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            let fv: i64 = row.get(6)?;
+            let ts: i64 = row.get(7)?;
+            Ok(ContactRecord {
+                peer_id: row.get(0)?,
+                display_name: row.get(1)?,
+                personal_message: row.get(2)?,
+                avatar_data_url: row.get(3)?,
+                group_name: row.get(4)?,
+                relationship_status: row.get(5)?,
+                fingerprint_verified: fv != 0,
+                last_seen_ms: ts.max(0) as u64,
+            })
+        })
+        .map_err(|e| format!("Falha ao consultar contacts: {e}"))?;
+
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("Erro ao ler contato: {e}"))?);
+    }
+    Ok(out)
+}
+
+pub fn upsert_contact(db_path: &Path, c: &ContactRecord) -> Result<(), String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "INSERT INTO contacts (peer_id, display_name, personal_message, avatar_data_url, group_name, relationship_status, fingerprint_verified, last_seen_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(peer_id) DO UPDATE SET
+            display_name = excluded.display_name,
+            personal_message = excluded.personal_message,
+            avatar_data_url = excluded.avatar_data_url,
+            group_name = excluded.group_name,
+            relationship_status = excluded.relationship_status,
+            fingerprint_verified = excluded.fingerprint_verified,
+            last_seen_ms = excluded.last_seen_ms",
+        params![
+            c.peer_id,
+            c.display_name,
+            c.personal_message,
+            c.avatar_data_url,
+            c.group_name,
+            c.relationship_status,
+            if c.fingerprint_verified { 1 } else { 0 },
+            c.last_seen_ms as i64
+        ],
+    )
+    .map_err(|e| format!("Falha ao salvar contato: {e}"))?;
+    Ok(())
+}
+
+pub fn update_relationship_status(
+    db_path: &Path,
+    peer_id: &str,
+    status: &str,
+) -> Result<(), String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "UPDATE contacts SET relationship_status = ?1 WHERE peer_id = ?2",
+        params![status, peer_id],
+    )
+    .map_err(|e| format!("Falha ao atualizar status do contato: {e}"))?;
+    Ok(())
+}
+
+pub fn update_contact_group(db_path: &Path, peer_id: &str, group_name: &str) -> Result<(), String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "UPDATE contacts SET group_name = ?1 WHERE peer_id = ?2",
+        params![group_name.trim(), peer_id],
+    )
+    .map_err(|e| format!("Falha ao atualizar grupo do contato: {e}"))?;
+    Ok(())
+}
+
+pub fn is_peer_blocked(db_path: &Path, peer_id: &str) -> bool {
+    let Ok(conn) = Connection::open(db_path) else {
+        return false;
+    };
+    let res: Result<String, _> = conn.query_row(
+        "SELECT relationship_status FROM contacts WHERE peer_id = ?1",
+        params![peer_id],
+        |row| row.get(0),
+    );
+    matches!(res, Ok(s) if s == "blocked")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,6 +456,22 @@ mod tests {
         assert_eq!(loaded_prefs.accent_variant, "imperial_gold");
         assert!(loaded_prefs.compact_mode);
         assert!(!loaded_prefs.animations_enabled);
+
+        let contact = ContactRecord {
+            peer_id: "12D3KooWTestContact".to_string(),
+            display_name: "Contato Teste".to_string(),
+            personal_message: "".to_string(),
+            avatar_data_url: None,
+            group_name: "Geral".to_string(),
+            relationship_status: "pending_incoming".to_string(),
+            fingerprint_verified: false,
+            last_seen_ms: 1700000002000,
+        };
+        upsert_contact(&db_path, &contact).expect("Deve inserir contato");
+        assert!(!is_peer_blocked(&db_path, "12D3KooWTestContact"));
+        update_relationship_status(&db_path, "12D3KooWTestContact", "blocked")
+            .expect("Deve bloquear");
+        assert!(is_peer_blocked(&db_path, "12D3KooWTestContact"));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

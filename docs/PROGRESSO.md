@@ -1,15 +1,15 @@
 # Progresso do Projeto — LiAura Messenger
 
 **Última atualização:** 2026-11-24  
-**Missão atual:** 006 — Janela principal de contatos inspirada no MSN  
-**Status:** Concluída pelo executor — aguardando auditoria da Aura (`GO` para Missão 007)
+**Missão atual:** 008 — Temas, transparências, animações e personalização  
+**Status:** Concluída pelo executor — aguardando auditoria da Aura (`GO` para Missão 009)
 
 ## Resumo por Fase
 
 | Fase | Missões | Status |
 | :--- | :--- | :--- |
 | Fase 1 — Fundação e viabilidade | 001 a 004 | Concluída (`GO` 001–004) |
-| Fase 2 — Identidade visual | 005 a 008 | 005 aprovada (`GO`); 006 concluída (aguardando `GO`); 007–008 pendentes |
+| Fase 2 — Identidade visual | 005 a 008 | 005–007 aprovadas (`GO`); 008 concluída (aguardando `GO`) |
 | Fase 3 — Comunicação e contatos | 009 a 014 | Pendente |
 | Fase 4 — Arquivos e experiência MSN | 015 a 019 | Pendente |
 | Fase 5 — Recursos empresariais | 020 a 023 | Pendente |

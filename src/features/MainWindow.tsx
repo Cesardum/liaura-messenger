@@ -16,6 +16,7 @@ import {
   fetchLocalProfile,
   openSecondaryWindow,
   saveLocalProfile,
+  saveUiPreferences,
   subscribePeerDiscovered,
   subscribePeerExpired,
   type DiscoveredPeer,
@@ -292,7 +293,17 @@ export function MainWindow() {
         <LiAuraButton
           variant="ghost"
           size="sm"
-          onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          onClick={() => {
+            const nextTheme = theme === "dark" ? "light" : "dark";
+            setTheme(nextTheme);
+            void saveUiPreferences({
+              theme_mode: nextTheme,
+              accent_variant: "royal_purple",
+              glass_intensity: "medium",
+              compact_mode: false,
+              animations_enabled: true,
+            }).catch(() => {});
+          }}
         >
           {theme === "dark" ? "Tema Claro" : "Tema Escuro"}
         </LiAuraButton>

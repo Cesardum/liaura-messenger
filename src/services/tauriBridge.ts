@@ -53,6 +53,14 @@ export interface LocalProfile {
   updated_at_ms: number;
 }
 
+export interface UiPreferences {
+  theme_mode: "dark" | "light";
+  accent_variant: "royal_purple" | "imperial_gold" | "obsidian_violet";
+  glass_intensity: "subtle" | "medium" | "solid";
+  compact_mode: boolean;
+  animations_enabled: boolean;
+}
+
 export function getWindowParam(search: string): string | null {
   const params = new URLSearchParams(search);
   return params.get("window");
@@ -154,5 +162,23 @@ export async function saveLocalProfile(
     displayName,
     personalMessage,
     status,
+  });
+}
+
+export async function fetchUiPreferences(): Promise<UiPreferences> {
+  return invoke<UiPreferences>("get_ui_preferences");
+}
+
+export async function saveUiPreferences(
+  preferences: UiPreferences
+): Promise<UiPreferences> {
+  return invoke<UiPreferences>("update_ui_preferences", { preferences });
+}
+
+export async function subscribeUiPreferencesUpdated(
+  callback: (prefs: UiPreferences) => void
+): Promise<UnlistenFn> {
+  return listen<UiPreferences>("ui://preferences-updated", (event) => {
+    callback(event.payload);
   });
 }

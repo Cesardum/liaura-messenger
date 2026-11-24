@@ -20,6 +20,27 @@ pub struct LocalProfile {
     pub updated_at_ms: u64,
 }
 
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct UiPreferences {
+    pub theme_mode: String,
+    pub accent_variant: String,
+    pub glass_intensity: String,
+    pub compact_mode: bool,
+    pub animations_enabled: bool,
+}
+
+impl Default for UiPreferences {
+    fn default() -> Self {
+        Self {
+            theme_mode: "dark".to_string(),
+            accent_variant: "royal_purple".to_string(),
+            glass_intensity: "medium".to_string(),
+            compact_mode: false,
+            animations_enabled: true,
+        }
+    }
+}
+
 /// Inicializa o banco SQLite local e garante o schema básico de metadados e mensagens P2P.
 pub fn init_database(db_path: &Path) -> Result<String, String> {
     if let Some(parent) = db_path.parent() {
@@ -48,6 +69,14 @@ pub fn init_database(db_path: &Path) -> Result<String, String> {
             personal_message TEXT NOT NULL,
             status TEXT NOT NULL,
             updated_at_ms INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ui_preferences (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            theme_mode TEXT NOT NULL,
+            accent_variant TEXT NOT NULL,
+            glass_intensity TEXT NOT NULL,
+            compact_mode INTEGER NOT NULL,
+            animations_enabled INTEGER NOT NULL
         );",
     )
     .map_err(|e| format!("Falha ao criar tabelas SQLite: {e}"))?;
@@ -186,6 +215,60 @@ pub fn update_local_profile(db_path: &Path, profile: &LocalProfile) -> Result<()
     Ok(())
 }
 
+pub fn get_ui_preferences(db_path: &Path) -> Result<UiPreferences, String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT theme_mode, accent_variant, glass_intensity, compact_mode, animations_enabled
+             FROM ui_preferences WHERE id = 1",
+        )
+        .map_err(|e| format!("Falha ao preparar consulta ui_preferences: {e}"))?;
+
+    let mut rows = stmt
+        .query([])
+        .map_err(|e| format!("Falha ao consultar ui_preferences: {e}"))?;
+
+    if let Some(row) = rows
+        .next()
+        .map_err(|e| format!("Erro ao ler ui_preferences: {e}"))?
+    {
+        let compact: i64 = row.get(3).map_err(|e| format!("Erro compact_mode: {e}"))?;
+        let anim: i64 = row.get(4).map_err(|e| format!("Erro animations: {e}"))?;
+        Ok(UiPreferences {
+            theme_mode: row.get(0).map_err(|e| format!("Erro theme_mode: {e}"))?,
+            accent_variant: row.get(1).map_err(|e| format!("Erro accent: {e}"))?,
+            glass_intensity: row.get(2).map_err(|e| format!("Erro glass: {e}"))?,
+            compact_mode: compact != 0,
+            animations_enabled: anim != 0,
+        })
+    } else {
+        Ok(UiPreferences::default())
+    }
+}
+
+pub fn update_ui_preferences(db_path: &Path, prefs: &UiPreferences) -> Result<(), String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "INSERT INTO ui_preferences (id, theme_mode, accent_variant, glass_intensity, compact_mode, animations_enabled)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET
+            theme_mode = excluded.theme_mode,
+            accent_variant = excluded.accent_variant,
+            glass_intensity = excluded.glass_intensity,
+            compact_mode = excluded.compact_mode,
+            animations_enabled = excluded.animations_enabled",
+        params![
+            prefs.theme_mode,
+            prefs.accent_variant,
+            prefs.glass_intensity,
+            if prefs.compact_mode { 1 } else { 0 },
+            if prefs.animations_enabled { 1 } else { 0 }
+        ],
+    )
+    .map_err(|e| format!("Falha ao salvar ui_preferences: {e}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,6 +311,20 @@ mod tests {
         assert_eq!(loaded.display_name, "Cesar");
         assert_eq!(loaded.personal_message, "Online na LAN");
         assert_eq!(loaded.status, "busy");
+
+        let prefs = UiPreferences {
+            theme_mode: "light".to_string(),
+            accent_variant: "imperial_gold".to_string(),
+            glass_intensity: "solid".to_string(),
+            compact_mode: true,
+            animations_enabled: false,
+        };
+        update_ui_preferences(&db_path, &prefs).expect("Deve salvar ui_preferences");
+        let loaded_prefs = get_ui_preferences(&db_path).expect("Deve ler ui_preferences");
+        assert_eq!(loaded_prefs.theme_mode, "light");
+        assert_eq!(loaded_prefs.accent_variant, "imperial_gold");
+        assert!(loaded_prefs.compact_mode);
+        assert!(!loaded_prefs.animations_enabled);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

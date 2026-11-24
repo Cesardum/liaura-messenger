@@ -396,6 +396,7 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
                         initials={peer.display_name || peer.short_peer_id}
                         size="sm"
                         status="online"
+                        avatarUrl={peer.avatar_data_url}
                       />
                       <div style={{ minWidth: 0 }}>
                         <div className="meta-value" style={{ fontSize: "12px" }}>
@@ -446,12 +447,51 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
         <GlassCard>
           <SectionHeader
             title="Contatos Salvos / Favoritos"
-            count={0}
+            count={contacts.filter((c) => c.relationship_status === "accepted").length}
             expanded={favExpanded}
             onToggle={() => setFavExpanded((v) => !v)}
           />
           {favExpanded && (
-            <div className="brand-subtitle">Nenhum contato salvo ainda.</div>
+            contacts.filter((c) => c.relationship_status === "accepted").length === 0 ? (
+              <div className="brand-subtitle">Nenhum contato salvo ainda.</div>
+            ) : (
+              <ul className="peer-list">
+                {contacts
+                  .filter((c) => c.relationship_status === "accepted")
+                  .map((c) => (
+                    <li
+                      key={c.peer_id}
+                      className="peer-item"
+                      onClick={() =>
+                        void openSecondaryWindow(
+                          c.peer_id,
+                          `${c.display_name} — LiAura (${displayName})`
+                        )
+                      }
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <AvatarFrame
+                          initials={c.display_name}
+                          size="sm"
+                          status="online"
+                          avatarUrl={c.avatar_data_url}
+                        />
+                        <div>
+                          <div className="meta-value" style={{ fontSize: "12px" }}>
+                            {c.display_name}
+                          </div>
+                          <div className="brand-subtitle" style={{ fontStyle: "italic" }}>
+                            {c.personal_message || "Amigo"}
+                          </div>
+                        </div>
+                      </div>
+                      <LiAuraButton variant="primary" size="sm">
+                        Mensagem
+                      </LiAuraButton>
+                    </li>
+                  ))}
+              </ul>
+            )
           )}
         </GlassCard>
 

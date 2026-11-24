@@ -5,6 +5,8 @@ import {
   LiAuraButton,
   PresenceBadge,
 } from "../components";
+import { LIAURA_EMOTICONS, parseEmoticonSegments } from "../services/emoticons";
+import { playLiAuraSound } from "../services/soundEngine";
 import {
   closeCurrentWindow,
   fetchLocalProfile,
@@ -31,9 +33,11 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
   const targetPeerId = windowLabel.replace(/^chat-/, "");
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [localName, setLocalName] = useState("Você");
+  const [localAvatar, setLocalAvatar] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [statusText, setStatusText] = useState("Canal criptografado Noise ativo");
-  const [hiddenBeforeMs, setHiddenBeforeMs] = useState(0);
+  const [statusText, setStatusText] = useState("Conectado");
+  const [showEmoticons, setShowEmoticons] = useState(false);
+  const [shaking, setShaking] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -43,6 +47,7 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
         if (!active) return;
         setMessages(list);
         setLocalName(profile.display_name || "Você");
+        setLocalAvatar(profile.avatar_data_url ?? null);
       })
       .catch(() => {});
 
@@ -50,6 +55,7 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
     subscribeMessageReceived((msg) => {
       if (!active || msg.peer_id !== targetPeerId) return;
       setMessages((prev) => [...prev, msg]);
+      playLiAuraSound("new_message", "online", false);
     }).then((fn) => unlisteners.push(fn));
 
     subscribeMessageDelivered((ack) => {
@@ -73,17 +79,14 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
     const text = draft.trim();
     if (!text || text.length > MAX_BYTES) return;
     setDraft("");
+    setShowEmoticons(false);
     try {
       const ack = await sendP2pMessage(targetPeerId, text);
-      setStatusText(
-        ack.accepted
-          ? "✓✓ Entregue via Noise"
-          : `Rejeitada: ${ack.reason ?? "Erro desconhecido"}`
-      );
+      setStatusText(ack.accepted ? "Entregue" : `Rejeitada: ${ack.reason ?? ""}`);
       const updated = await fetchP2pMessages(targetPeerId);
       setMessages(updated);
     } catch (err) {
-      setStatusText(`Par inacessível: ${String(err)}`);
+      setStatusText(`Erro: ${String(err)}`);
     }
   };
 
@@ -99,53 +102,35 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
     }
   };
 
-  const visibleMessages = messages.filter((m) => m.timestamp_ms >= hiddenBeforeMs);
+  const triggerNudge = () => {
+    setShaking(true);
+    playLiAuraSound("nudge", "online", false);
+    setTimeout(() => setShaking(false), 500);
+  };
 
   return (
-    <main className="app-shell">
-      {/* Cabeçalho MSN Clássico Modernizado */}
+    <main className={`app-shell ${shaking ? "nudge-active" : ""}`}>
+      {/* Cabeçalho MSN Clássico */}
       <header className="brand-header">
         <div className="brand-title">
           <AvatarFrame initials={targetPeerId} size="md" status="online" />
           <div>
-            <div className="brand-name">Conversa P2P</div>
-            <div className="brand-subtitle">Par: {targetPeerId.slice(0, 18)}...</div>
+            <div className="brand-name">Contato ({targetPeerId.slice(0, 8)})</div>
+            <div className="brand-subtitle">{statusText}</div>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <PresenceBadge status="online" label="Noise" />
-          <LiAuraButton
-            variant="ghost"
-            size="sm"
-            title="Copiar PeerId"
-            onClick={() => {
-              void navigator.clipboard?.writeText(targetPeerId);
-              setStatusText("PeerId copiado.");
-            }}
-          >
-            Copiar
-          </LiAuraButton>
-          <LiAuraButton
-            variant="ghost"
-            size="sm"
-            title="Limpar visualização local"
-            onClick={() => setHiddenBeforeMs(Date.now())}
-          >
-            Limpar
-          </LiAuraButton>
-        </div>
+        <PresenceBadge status="online" label="Online" />
       </header>
 
-      {/* Área de Histórico de Mensagens */}
+      {/* Área de Mensagens */}
       <GlassCard style={{ flex: 1, minHeight: 0 }}>
-        <div className="card-title">Histórico ({visibleMessages.length})</div>
         <ul className="peer-list" style={{ flex: 1, paddingRight: "4px" }}>
-          {visibleMessages.length === 0 ? (
-            <li className="brand-subtitle" style={{ padding: "8px 0" }}>
-              Nenhuma mensagem nesta visualização. Envie uma mensagem P2P abaixo.
+          {messages.length === 0 ? (
+            <li className="brand-subtitle" style={{ padding: "12px 0", textAlign: "center" }}>
+              Diga olá para iniciar a conversa!
             </li>
           ) : (
-            visibleMessages.map((m) => (
+            messages.map((m) => (
               <li
                 key={m.message_id}
                 className="peer-item"
@@ -156,11 +141,18 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
                 }}
               >
                 <div style={{ fontSize: "11px", color: "var(--gold-accent)", fontWeight: 600 }}>
-                  {m.direction === "out" ? localName : targetPeerId.slice(0, 10)} •{" "}
-                  {formatTime(m.timestamp_ms)}
+                  {m.direction === "out" ? localName : "Contato"} • {formatTime(m.timestamp_ms)}
                 </div>
-                <div style={{ fontSize: "12px", color: "var(--text-primary)", whiteSpace: "pre-wrap" }}>
-                  {m.content}
+                <div style={{ fontSize: "13px", color: "var(--text-primary)", whiteSpace: "pre-wrap" }}>
+                  {parseEmoticonSegments(m.content).map((seg, i) =>
+                    seg.type === "emoticon" ? (
+                      <span key={i} title={seg.value.label}>
+                        {seg.value.symbol}
+                      </span>
+                    ) : (
+                      <span key={i}>{seg.value}</span>
+                    )
+                  )}
                 </div>
                 {m.direction === "out" && (
                   <div
@@ -169,11 +161,7 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
                       color: m.read_at_ms ? "var(--gold-accent)" : "var(--text-secondary)",
                     }}
                   >
-                    {m.read_at_ms
-                      ? "✓✓ Lida"
-                      : m.delivered
-                        ? "✓✓ Entregue via Noise"
-                        : "✓ Enviada"}
+                    {m.read_at_ms ? "✓✓ Lida" : m.delivered ? "✓✓ Entregue" : "✓ Enviada"}
                   </div>
                 )}
               </li>
@@ -183,32 +171,61 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
         </ul>
       </GlassCard>
 
-      {/* Área de Composição */}
-      <GlassCard accent>
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          <div style={{ display: "flex", gap: "8px", alignItems: "flex-start" }}>
-            <AvatarFrame initials={localName} size="sm" status="online" />
-            <textarea
-              aria-label="Mensagem P2P"
-              className="liaura-input"
-              rows={2}
-              placeholder="Digite sua mensagem (Enter envia, Shift+Enter quebra linha)..."
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={handleKeyDown}
-              style={{ resize: "none", fontFamily: "inherit" }}
-            />
+      {/* Barra de Ferramentas MSN */}
+      {showEmoticons && (
+        <GlassCard>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+            {LIAURA_EMOTICONS.map((em) => (
+              <button
+                key={em.code}
+                type="button"
+                title={`${em.label} (${em.code})`}
+                onClick={() => setDraft((d) => `${d}${d ? " " : ""}${em.code} `)}
+                style={{
+                  background: "var(--bg-elevated)",
+                  border: "1px solid var(--border-soft)",
+                  borderRadius: "6px",
+                  padding: "4px 6px",
+                  cursor: "pointer",
+                  fontSize: "15px",
+                }}
+              >
+                {em.symbol}
+              </button>
+            ))}
           </div>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <span className="brand-subtitle">
-              {draft.length}/{MAX_BYTES} • {statusText}
-            </span>
-            <div style={{ display: "flex", gap: "6px" }}>
-              <LiAuraButton variant="secondary" size="sm" onClick={() => void closeCurrentWindow()}>
-                Fechar
-              </LiAuraButton>
+        </GlassCard>
+      )}
+
+      {/* Área de Composição com Avatar Lateral */}
+      <GlassCard accent>
+        <div style={{ display: "flex", gap: "6px", marginBottom: "2px" }}>
+          <LiAuraButton variant="ghost" size="sm" onClick={() => setShowEmoticons((v) => !v)}>
+            😊 Emoticons
+          </LiAuraButton>
+          <LiAuraButton variant="ghost" size="sm" onClick={triggerNudge}>
+            ⚡ Chamar Atenção
+          </LiAuraButton>
+        </div>
+        <form onSubmit={handleSubmit} style={{ display: "flex", gap: "8px", alignItems: "flex-end" }}>
+          <textarea
+            aria-label="Mensagem"
+            className="liaura-input"
+            rows={2}
+            placeholder="Digite sua mensagem..."
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={handleKeyDown}
+            style={{ resize: "none", fontFamily: "inherit", flex: 1 }}
+          />
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" }}>
+            <AvatarFrame initials={localName} size="md" status="online" avatarUrl={localAvatar} />
+            <div style={{ display: "flex", gap: "4px" }}>
               <LiAuraButton type="submit" size="sm">
                 Enviar
+              </LiAuraButton>
+              <LiAuraButton variant="secondary" size="sm" onClick={() => void closeCurrentWindow()}>
+                Sair
               </LiAuraButton>
             </div>
           </div>

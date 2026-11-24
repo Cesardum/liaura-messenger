@@ -201,10 +201,10 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
       <BrandHeader
         subtitle={
           nodeInfo
-            ? `Nó ${nodeInfo.short_peer_id} • TCP ${nodeInfo.listening_port ?? "..."}`
-            : "Iniciando nó LAN..."
+            ? `${displayName} • Conectado na rede local`
+            : "Conectando à rede local..."
         }
-        statusLabel={nodeInfo?.status ?? "Iniciando"}
+        statusLabel={nodeInfo ? "LAN" : "Iniciando"}
         onCopyId={() => void handleCopyInvite()}
       />
 
@@ -330,7 +330,7 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
                     className="peer-item"
                     onClick={() =>
                       void openSecondaryWindow(
-                        peer.peer_id.slice(0, 32),
+                        peer.peer_id,
                         `LiAura — ${peer.short_peer_id}`
                       )
                     }
@@ -339,10 +339,10 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
                       <AvatarFrame initials={peer.short_peer_id} size="sm" status="online" />
                       <div style={{ minWidth: 0 }}>
                         <div className="meta-value" style={{ fontSize: "12px" }}>
-                          {peer.short_peer_id}
+                          Contato na Rede ({peer.short_peer_id.slice(0, 6)})
                         </div>
-                        <div className="brand-subtitle" style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {peer.addresses[0] ?? peer.source}
+                        <div className="brand-subtitle" style={{ fontStyle: "italic" }}>
+                          Disponível na rede local
                         </div>
                       </div>
                     </div>
@@ -353,7 +353,7 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
                         onClick={(e) => {
                           e.stopPropagation();
                           void sendFriendRequest(peer.peer_id, peer.short_peer_id)
-                            .then(() => setFeedback(`Solicitação enviada para ${peer.short_peer_id}.`))
+                            .then(() => setFeedback("Solicitação enviada!"))
                             .catch((err) => setFeedback(`Erro: ${String(err)}`));
                         }}
                       >
@@ -365,7 +365,7 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
                         onClick={(e) => {
                           e.stopPropagation();
                           void openSecondaryWindow(
-                            peer.peer_id.slice(0, 32),
+                            peer.peer_id,
                             `LiAura — ${peer.short_peer_id}`
                           );
                         }}

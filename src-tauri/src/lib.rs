@@ -14,6 +14,7 @@ pub mod rtc;
 mod security_audit_tests;
 pub mod storage;
 pub mod tray;
+pub mod updater;
 pub mod window_manager;
 
 use discovery::{DiscoveredPeer, DiscoveryCommand, DiscoveryState, LocalNodeInfo};

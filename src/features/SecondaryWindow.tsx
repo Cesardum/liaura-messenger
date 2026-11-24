@@ -12,8 +12,10 @@ import {
   fetchLocalProfile,
   fetchP2pMessages,
   sendP2pMessage,
+  sendP2pNudge,
   subscribeMessageDelivered,
   subscribeMessageReceived,
+  subscribeNudgeReceived,
   type StoredMessage,
 } from "../services/tauriBridge";
 
@@ -65,6 +67,13 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
       );
     }).then((fn) => unlisteners.push(fn));
 
+    subscribeNudgeReceived((peerId) => {
+      if (!active || peerId !== targetPeerId) return;
+      setShaking(true);
+      playLiAuraSound("nudge", "online", false);
+      setTimeout(() => setShaking(false), 500);
+    }).then((fn) => unlisteners.push(fn));
+
     return () => {
       active = false;
       unlisteners.forEach((fn) => fn());
@@ -106,6 +115,7 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
     setShaking(true);
     playLiAuraSound("nudge", "online", false);
     setTimeout(() => setShaking(false), 500);
+    void sendP2pNudge(targetPeerId).catch((err) => setStatusText(`Erro nudge: ${String(err)}`));
   };
 
   return (

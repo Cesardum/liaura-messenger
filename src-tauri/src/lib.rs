@@ -178,6 +178,10 @@ async fn send_p2p_message(
         recipient_peer_id: target_peer_id.clone(),
         timestamp_ms: ts,
         payload: trimmed.to_string(),
+        kind: "chat".to_string(),
+        profile_name: None,
+        profile_message: None,
+        profile_status: None,
     };
 
     let stored = StoredMessage {
@@ -202,6 +206,47 @@ async fn send_p2p_message(
         .await
         .map_err(|_| "Motor P2P indisponível".to_string())?;
 
+    reply_rx
+        .await
+        .map_err(|_| "Canal de confirmação encerrado".to_string())?
+}
+
+#[tauri::command]
+async fn send_p2p_nudge(
+    session: State<'_, SessionState>,
+    target_peer_id: String,
+) -> Result<WireAck, String> {
+    let state = active_discovery(&session)?;
+    let peer_id: PeerId = target_peer_id
+        .trim()
+        .parse()
+        .map_err(|_| "PeerId de destino inválido.".to_string())?;
+    let sender_peer_id = state
+        .local_info
+        .read()
+        .map(|g| g.peer_id.clone())
+        .map_err(|_| "Falha ao ler PeerId local".to_string())?;
+    let envelope = WireEnvelope {
+        message_id: Uuid::new_v4().to_string(),
+        sender_peer_id,
+        recipient_peer_id: target_peer_id,
+        timestamp_ms: now_ms(),
+        payload: "⚡ Chamou sua atenção!".to_string(),
+        kind: "nudge".to_string(),
+        profile_name: None,
+        profile_message: None,
+        profile_status: None,
+    };
+    let (reply_tx, reply_rx) = oneshot::channel();
+    state
+        .cmd_tx
+        .send(DiscoveryCommand::SendMessage {
+            target_peer_id: peer_id,
+            envelope,
+            reply_tx,
+        })
+        .await
+        .map_err(|_| "Motor P2P indisponível".to_string())?;
     reply_rx
         .await
         .map_err(|_| "Canal de confirmação encerrado".to_string())?
@@ -663,6 +708,7 @@ pub fn run() {
             get_discovered_peers,
             add_manual_peer,
             send_p2p_message,
+            send_p2p_nudge,
             get_p2p_messages,
             mark_messages_read,
             get_local_profile,

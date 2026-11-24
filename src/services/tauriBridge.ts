@@ -151,6 +151,18 @@ export async function sendP2pMessage(
   return invoke<WireAck>("send_p2p_message", { targetPeerId, content });
 }
 
+export async function sendP2pNudge(targetPeerId: string): Promise<WireAck> {
+  return invoke<WireAck>("send_p2p_nudge", { targetPeerId });
+}
+
+export async function subscribeNudgeReceived(
+  callback: (peerId: string) => void
+): Promise<UnlistenFn> {
+  return listen<string>("p2p://nudge-received", (event) => {
+    callback(event.payload);
+  });
+}
+
 export async function fetchP2pMessages(peerId: string): Promise<StoredMessage[]> {
   return invoke<StoredMessage[]>("get_p2p_messages", { peerId });
 }

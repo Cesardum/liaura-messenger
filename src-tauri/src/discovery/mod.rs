@@ -683,7 +683,17 @@ pub fn start_discovery_engine(
                                         let _ = app_handle.emit("lan://peer-discovered", peer_data);
                                     }
                                 }
-                                _ => {}
+                                SwarmEvent::ConnectionClosed { peer_id, num_established: 0, .. } => {
+                                let pid = peer_id.to_string();
+                                if let Ok(mut map) = peers_ref.write() {
+                                    map.remove(&pid);
+                                }
+                                if let Some(app_handle) = &app {
+                                    let _ = app_handle.emit("lan://peer-expired", pid.clone());
+                                    let _ = app_handle.emit("contacts://updated", pid);
+                                }
+                            }
+                            _ => {}
                             }
                         }
                     }

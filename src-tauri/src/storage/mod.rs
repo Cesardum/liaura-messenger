@@ -837,6 +837,42 @@ pub fn clear_all_history(db_path: &Path) -> Result<usize, String> {
     Ok(deleted)
 }
 
+pub fn acquire_session_lock(data_dir: &Path) -> Result<std::path::PathBuf, String> {
+    let lock_path = data_dir.join("active_session.lock");
+    let current_pid = std::process::id();
+    if lock_path.exists() {
+        if let Ok(content) = std::fs::read_to_string(&lock_path) {
+            if let Ok(existing_pid) = content.trim().parse::<u32>() {
+                if existing_pid != current_pid && is_pid_active(existing_pid) {
+                    return Err(
+                        "Esta conta já está conectada em outra janela ativa. Saia da sessão atual antes de entrar novamente."
+                            .to_string(),
+                    );
+                }
+            }
+        }
+    }
+    std::fs::write(&lock_path, current_pid.to_string())
+        .map_err(|e| format!("Falha ao gravar lock de sessão: {e}"))?;
+    Ok(lock_path)
+}
+
+pub fn release_session_lock(lock_path: &Path) {
+    let _ = std::fs::remove_file(lock_path);
+}
+
+fn is_pid_active(pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::path::Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -981,6 +1017,23 @@ mod tests {
         let deleted_all = clear_all_history(&db_path).unwrap();
         assert_eq!(deleted_all, 1);
         assert!(list_p2p_messages(&db_path, "peerB").unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn prevents_duplicate_session_lock_for_active_pid() {
+        let temp_dir = std::env::temp_dir().join(format!("liaura-lock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let lock_path = temp_dir.join("active_session.lock");
+        // Simula outro processo ativo (PID 1 no Linux sempre existe)
+        std::fs::write(&lock_path, "1").unwrap();
+        let res = acquire_session_lock(&temp_dir);
+        assert!(res.is_err());
+
+        release_session_lock(&lock_path);
+        let ok_res = acquire_session_lock(&temp_dir);
+        assert!(ok_res.is_ok());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

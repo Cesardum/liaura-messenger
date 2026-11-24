@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   AvatarFrame,
   GlassCard,
@@ -6,6 +7,7 @@ import {
   PresenceBadge,
 } from "../components";
 import { AvatarLightboxModal } from "../components/AvatarLightboxModal";
+import { ConfirmDialogModal } from "../components/ConfirmDialogModal";
 import { LIAURA_EMOTICONS, parseEmoticonSegments } from "../services/emoticons";
 import { playLiAuraSound } from "../services/soundEngine";
 import {
@@ -13,6 +15,7 @@ import {
   closeCurrentWindow,
   fetchDiscoveredPeers,
   openDownloadedFile,
+  pickFileDialog,
   sendP2pFilePath,
   subscribeFileTransferProgress,
   type FileTransferProgress,
@@ -53,7 +56,28 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
   const [shaking, setShaking] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [localLightboxOpen, setLocalLightboxOpen] = useState(false);
+  const [confirmClearChat, setConfirmClearChat] = useState(false);
   const [transfers, setTransfers] = useState<Record<string, FileTransferProgress>>({});
+
+  useEffect(() => {
+    let unlistenDrop: (() => void) | undefined;
+    void getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "drop" && event.payload.paths.length > 0) {
+          const firstPath = event.payload.paths[0];
+          void sendP2pFilePath(targetPeerId, firstPath)
+            .then(() => setStatusText("Enviando arquivo..."))
+            .catch((err) => setStatusText(`Erro ao enviar arquivo: ${String(err)}`));
+        }
+      })
+      .then((fn) => {
+        unlistenDrop = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (unlistenDrop) unlistenDrop();
+    };
+  }, [targetPeerId]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -196,15 +220,7 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
             variant="ghost"
             size="sm"
             title="Limpar histórico desta conversa"
-            onClick={() => {
-              if (!window.confirm(`Limpar todo o histórico da conversa com ${remoteName}?`)) return;
-              void clearConversationHistory(targetPeerId)
-                .then(() => {
-                  setMessages([]);
-                  setStatusText("Histórico da conversa limpo.");
-                })
-                .catch((err) => setStatusText(`Erro ao limpar: ${String(err)}`));
-            }}
+            onClick={() => setConfirmClearChat(true)}
           >
             🗑️ Limpar Conversa
           </LiAuraButton>
@@ -350,10 +366,13 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
             variant="secondary"
             size="sm"
             onClick={() => {
-              const filePath = window.prompt("Informe o caminho completo do arquivo (até 100 MB):");
-              if (!filePath || !filePath.trim()) return;
-              void sendP2pFilePath(targetPeerId, filePath.trim())
-                .then(() => setStatusText("Enviando arquivo..."))
+              void pickFileDialog()
+                .then((selectedPath) => {
+                  if (!selectedPath) return;
+                  return sendP2pFilePath(targetPeerId, selectedPath).then(() =>
+                    setStatusText("Enviando arquivo...")
+                  );
+                })
                 .catch((err) => setStatusText(`Erro ao enviar arquivo: ${String(err)}`));
             }}
           >
@@ -422,6 +441,22 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
         onClose={() => {
           setLightboxOpen(false);
           setLocalLightboxOpen(false);
+        }}
+      />
+      <ConfirmDialogModal
+        open={confirmClearChat}
+        title="Limpar histórico da conversa?"
+        description={`Todas as mensagens com ${remoteName} serão removidas desta janela.`}
+        confirmLabel="Limpar conversa"
+        onCancel={() => setConfirmClearChat(false)}
+        onConfirm={() => {
+          setConfirmClearChat(false);
+          void clearConversationHistory(targetPeerId)
+            .then(() => {
+              setMessages([]);
+              setStatusText("Histórico da conversa limpo.");
+            })
+            .catch((err) => setStatusText(`Erro ao limpar: ${String(err)}`));
         }}
       />
     </main>

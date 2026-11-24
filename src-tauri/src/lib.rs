@@ -170,6 +170,7 @@ async fn send_p2p_message(
         .map(|g| g.peer_id.clone())
         .map_err(|_| "Falha ao ler PeerId local".to_string())?;
 
+    let prof = storage::get_local_profile(&state.db_path).ok();
     let message_id = Uuid::new_v4().to_string();
     let ts = now_ms();
     let envelope = WireEnvelope {
@@ -179,10 +180,10 @@ async fn send_p2p_message(
         timestamp_ms: ts,
         payload: trimmed.to_string(),
         kind: "chat".to_string(),
-        profile_name: None,
-        profile_message: None,
-        profile_status: None,
-        profile_avatar: None,
+        profile_name: prof.as_ref().map(|p| p.display_name.clone()),
+        profile_message: prof.as_ref().map(|p| p.personal_message.clone()),
+        profile_status: prof.as_ref().map(|p| p.status.clone()),
+        profile_avatar: prof.and_then(|p| p.avatar_data_url),
     };
 
     let stored = StoredMessage {
@@ -309,6 +310,9 @@ fn update_local_profile(
         updated_at_ms: now_ms(),
     };
     storage::update_local_profile(&state.db_path, &profile)?;
+    let _ = state
+        .cmd_tx
+        .try_send(DiscoveryCommand::BroadcastProfile(profile.clone()));
     Ok(profile)
 }
 

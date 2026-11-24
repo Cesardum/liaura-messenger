@@ -51,6 +51,7 @@ pub enum DiscoveryCommand {
         envelope: WireEnvelope,
         reply_tx: oneshot::Sender<Result<WireAck, String>>,
     },
+    BroadcastProfile(crate::storage::LocalProfile),
     Shutdown,
 }
 
@@ -219,6 +220,27 @@ pub fn start_discovery_engine(
                                 println!("[LIAURA-P2P] Encerrando Swarm da conta atual...");
                                 break;
                             }
+                            DiscoveryCommand::BroadcastProfile(prof) => {
+                                if let Ok(map) = peers_ref.read() {
+                                    for pid_str in map.keys() {
+                                        if let Ok(target_pid) = pid_str.parse::<PeerId>() {
+                                            let env = WireEnvelope {
+                                                message_id: uuid::Uuid::new_v4().to_string(),
+                                                sender_peer_id: peer_id_str.clone(),
+                                                recipient_peer_id: pid_str.clone(),
+                                                timestamp_ms: now_ms(),
+                                                payload: "profile".to_string(),
+                                                kind: "profile".to_string(),
+                                                profile_name: Some(prof.display_name.clone()),
+                                                profile_message: Some(prof.personal_message.clone()),
+                                                profile_status: Some(prof.status.clone()),
+                                                profile_avatar: prof.avatar_data_url.clone(),
+                                            };
+                                            let _ = swarm.behaviour_mut().messaging.send_request(&target_pid, env);
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     event = swarm.select_next_some() => {
@@ -371,6 +393,16 @@ pub fn start_discovery_engine(
                                                         read_at_ms: None,
                                                     };
                                                     let _ = storage::save_p2p_message(&db_path_loop, &stored);
+                                                if let Some(avatar) = &request.profile_avatar {
+                                                    let _ = storage::update_contact_avatar(
+                                                        &db_path_loop,
+                                                        &pid,
+                                                        avatar,
+                                                    );
+                                                    if let Some(app_handle) = &app {
+                                                        let _ = app_handle.emit("contacts://updated", pid.clone());
+                                                    }
+                                                }
                                                     if let Some(app_handle) = &app {
                                                         let _ = crate::window_manager::open_or_focus_secondary_window(
                                                             app_handle,

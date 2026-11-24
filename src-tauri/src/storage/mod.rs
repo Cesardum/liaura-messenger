@@ -45,6 +45,25 @@ pub struct ContactRecord {
     pub last_seen_ms: u64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatGroup {
+    pub group_id: String,
+    pub title: String,
+    pub created_by_peer_id: String,
+    pub created_at_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GroupMessage {
+    pub message_id: String,
+    pub group_id: String,
+    pub sender_peer_id: String,
+    pub sender_name: String,
+    pub content: String,
+    pub timestamp_ms: u64,
+    pub delivery_status: String,
+}
+
 impl Default for UiPreferences {
     fn default() -> Self {
         Self {
@@ -104,6 +123,28 @@ pub fn init_database(db_path: &Path) -> Result<String, String> {
             relationship_status TEXT NOT NULL,
             fingerprint_verified INTEGER NOT NULL DEFAULT 0,
             last_seen_ms INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS chat_groups (
+            group_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            created_by_peer_id TEXT NOT NULL,
+            created_at_ms INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS chat_group_members (
+            group_id TEXT NOT NULL,
+            peer_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            joined_at_ms INTEGER NOT NULL,
+            PRIMARY KEY (group_id, peer_id)
+        );
+        CREATE TABLE IF NOT EXISTS group_messages (
+            message_id TEXT PRIMARY KEY,
+            group_id TEXT NOT NULL,
+            sender_peer_id TEXT NOT NULL,
+            sender_name TEXT NOT NULL,
+            content TEXT NOT NULL,
+            timestamp_ms INTEGER NOT NULL,
+            delivery_status TEXT NOT NULL
         );",
     )
     .map_err(|e| format!("Falha ao criar tabelas SQLite: {e}"))?;
@@ -436,6 +477,117 @@ pub fn update_contact_presence(
     Ok(())
 }
 
+pub fn create_chat_group(db_path: &Path, group: &ChatGroup) -> Result<(), String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "INSERT INTO chat_groups (group_id, title, created_by_peer_id, created_at_ms)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![
+            group.group_id,
+            group.title.trim(),
+            group.created_by_peer_id,
+            group.created_at_ms as i64
+        ],
+    )
+    .map_err(|e| format!("Falha ao criar grupo: {e}"))?;
+    Ok(())
+}
+
+pub fn list_chat_groups(db_path: &Path) -> Result<Vec<ChatGroup>, String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let mut stmt = conn
+        .prepare("SELECT group_id, title, created_by_peer_id, created_at_ms FROM chat_groups ORDER BY created_at_ms DESC")
+        .map_err(|e| format!("Falha ao preparar consulta grupos: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            let ts: i64 = row.get(3)?;
+            Ok(ChatGroup {
+                group_id: row.get(0)?,
+                title: row.get(1)?,
+                created_by_peer_id: row.get(2)?,
+                created_at_ms: ts.max(0) as u64,
+            })
+        })
+        .map_err(|e| format!("Falha ao listar grupos: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("Erro ao ler grupo: {e}"))?);
+    }
+    Ok(out)
+}
+
+pub fn add_group_member(
+    db_path: &Path,
+    group_id: &str,
+    peer_id: &str,
+    role: &str,
+    joined_at_ms: u64,
+) -> Result<(), String> {
+    if is_peer_blocked(db_path, peer_id) {
+        return Err("Não é possível adicionar um contato bloqueado ao grupo.".to_string());
+    }
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "INSERT OR IGNORE INTO chat_group_members (group_id, peer_id, role, joined_at_ms)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![group_id, peer_id, role, joined_at_ms as i64],
+    )
+    .map_err(|e| format!("Falha ao adicionar membro ao grupo: {e}"))?;
+    Ok(())
+}
+
+pub fn save_group_message(db_path: &Path, msg: &GroupMessage) -> Result<bool, String> {
+    if is_peer_blocked(db_path, &msg.sender_peer_id) {
+        return Ok(false);
+    }
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let changed = conn
+        .execute(
+            "INSERT OR IGNORE INTO group_messages (message_id, group_id, sender_peer_id, sender_name, content, timestamp_ms, delivery_status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                msg.message_id,
+                msg.group_id,
+                msg.sender_peer_id,
+                msg.sender_name,
+                msg.content,
+                msg.timestamp_ms as i64,
+                msg.delivery_status
+            ],
+        )
+        .map_err(|e| format!("Falha ao salvar mensagem de grupo: {e}"))?;
+    Ok(changed > 0)
+}
+
+pub fn list_group_messages(db_path: &Path, group_id: &str) -> Result<Vec<GroupMessage>, String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT message_id, group_id, sender_peer_id, sender_name, content, timestamp_ms, delivery_status
+             FROM group_messages WHERE group_id = ?1 ORDER BY timestamp_ms ASC",
+        )
+        .map_err(|e| format!("Falha ao preparar consulta mensagens de grupo: {e}"))?;
+    let rows = stmt
+        .query_map(params![group_id], |row| {
+            let ts: i64 = row.get(5)?;
+            Ok(GroupMessage {
+                message_id: row.get(0)?,
+                group_id: row.get(1)?,
+                sender_peer_id: row.get(2)?,
+                sender_name: row.get(3)?,
+                content: row.get(4)?,
+                timestamp_ms: ts.max(0) as u64,
+                delivery_status: row.get(6)?,
+            })
+        })
+        .map_err(|e| format!("Falha ao listar mensagens de grupo: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("Erro ao ler mensagem de grupo: {e}"))?);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,6 +666,28 @@ mod tests {
         update_relationship_status(&db_path, "12D3KooWTestContact", "blocked")
             .expect("Deve bloquear");
         assert!(is_peer_blocked(&db_path, "12D3KooWTestContact"));
+
+        let grp = ChatGroup {
+            group_id: "grp-1".to_string(),
+            title: "Equipe LAN".to_string(),
+            created_by_peer_id: "12D3KooWLocal".to_string(),
+            created_at_ms: 1700000003000,
+        };
+        create_chat_group(&db_path, &grp).expect("Deve criar grupo");
+        assert_eq!(list_chat_groups(&db_path).unwrap().len(), 1);
+
+        let gmsg = GroupMessage {
+            message_id: "gmsg-1".to_string(),
+            group_id: "grp-1".to_string(),
+            sender_peer_id: "12D3KooWLocal".to_string(),
+            sender_name: "Cesar".to_string(),
+            content: "Olá grupo!".to_string(),
+            timestamp_ms: 1700000004000,
+            delivery_status: "sent".to_string(),
+        };
+        assert!(save_group_message(&db_path, &gmsg).unwrap());
+        assert!(!save_group_message(&db_path, &gmsg).unwrap()); // deduplicação
+        assert_eq!(list_group_messages(&db_path, "grp-1").unwrap().len(), 1);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

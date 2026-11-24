@@ -13,6 +13,7 @@ import {
   AvatarLightboxModal,
   type AvatarLightboxData,
 } from "../components/AvatarLightboxModal";
+import { ConfirmDialogModal } from "../components/ConfirmDialogModal";
 import {
   addManualPeer,
   clearAllHistory,
@@ -64,6 +65,7 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
   const [peers, setPeers] = useState<DiscoveredPeer[]>([]);
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [lightboxData, setLightboxData] = useState<AvatarLightboxData | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [displayName, setDisplayName] = useState("Usuário LiAura");
   const [personalMessage, setPersonalMessage] = useState("");
   const [presence, setPresence] = useState<PresenceStatus>("online");
@@ -570,12 +572,50 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
         <GlassCard>
           <SectionHeader
             title="Offline / Desconectados"
-            count={0}
+            count={
+              contacts.filter(
+                (c) =>
+                  c.relationship_status === "accepted" &&
+                  !peers.some((p) => p.peer_id === c.peer_id)
+              ).length
+            }
             expanded={offlineExpanded}
             onToggle={() => setOfflineExpanded((v) => !v)}
           />
           {offlineExpanded && (
-            <div className="brand-subtitle">Nenhum contato offline registrado.</div>
+            (() => {
+              const offlineList = contacts.filter(
+                (c) =>
+                  c.relationship_status === "accepted" &&
+                  !peers.some((p) => p.peer_id === c.peer_id)
+              );
+              return offlineList.length === 0 ? (
+                <div className="brand-subtitle">Nenhum contato offline registrado.</div>
+              ) : (
+                <ul className="peer-list">
+                  {offlineList.map((c) => (
+                    <li key={c.peer_id} className="peer-item" style={{ opacity: 0.72 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <AvatarFrame
+                          initials={c.display_name}
+                          size="sm"
+                          status="offline"
+                          avatarUrl={c.avatar_data_url}
+                        />
+                        <div>
+                          <div className="meta-value" style={{ fontSize: "12px" }}>
+                            {c.display_name}
+                          </div>
+                          <div className="brand-subtitle" style={{ fontStyle: "italic" }}>
+                            Offline
+                          </div>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              );
+            })()
           )}
         </GlassCard>
       </div>
@@ -603,12 +643,7 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
           <LiAuraButton
             variant="ghost"
             size="sm"
-            onClick={() => {
-              if (!window.confirm("Deseja apagar todo o histórico de conversas desta conta?")) return;
-              void clearAllHistory()
-                .then((count) => setFeedback(`Histórico limpo (${count} mensagens removidas).`))
-                .catch((err) => setFeedback(`Erro ao limpar histórico: ${String(err)}`));
-            }}
+            onClick={() => setConfirmClearAll(true)}
           >
             Limpar Histórico
           </LiAuraButton>
@@ -632,6 +667,19 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
         </div>
       </footer>
       <AvatarLightboxModal data={lightboxData} onClose={() => setLightboxData(null)} />
+      <ConfirmDialogModal
+        open={confirmClearAll}
+        title="Limpar todo o histórico?"
+        description="Todas as mensagens salvas desta conta serão removidas permanentemente."
+        confirmLabel="Limpar tudo"
+        onCancel={() => setConfirmClearAll(false)}
+        onConfirm={() => {
+          setConfirmClearAll(false);
+          void clearAllHistory()
+            .then((count) => setFeedback(`Histórico limpo (${count} mensagens removidas).`))
+            .catch((err) => setFeedback(`Erro ao limpar histórico: ${String(err)}`));
+        }}
+      />
     </main>
   );
 }

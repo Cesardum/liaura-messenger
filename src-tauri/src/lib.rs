@@ -45,6 +45,9 @@ fn start_account_session(
     session: &State<'_, SessionState>,
     acc_dir: &std::path::Path,
 ) -> Result<(), String> {
+    let _ = std::fs::create_dir_all(acc_dir);
+    storage::acquire_session_lock(acc_dir)?;
+
     let prev = session
         .discovery
         .lock()
@@ -747,6 +750,15 @@ fn clear_all_history(session: State<'_, SessionState>) -> Result<usize, String> 
 }
 
 #[tauri::command]
+async fn pick_file_dialog() -> Result<Option<String>, String> {
+    let file = rfd::AsyncFileDialog::new()
+        .set_title("Selecionar arquivo para enviar (até 100 MB)")
+        .pick_file()
+        .await;
+    Ok(file.map(|f| f.path().to_string_lossy().to_string()))
+}
+
+#[tauri::command]
 fn open_downloaded_file(file_path: String) -> Result<(), String> {
     let path = std::path::PathBuf::from(&file_path);
     if !path.exists() {
@@ -988,6 +1000,9 @@ fn login_local_account(
 fn logout_local_account(app: AppHandle, session: State<'_, SessionState>) -> Result<(), String> {
     if let Ok(mut guard) = session.discovery.lock() {
         if let Some(old) = guard.take() {
+            if let Some(acc_dir) = old.db_path.parent() {
+                storage::release_session_lock(&acc_dir.join("active_session.lock"));
+            }
             let _ = old.cmd_tx.try_send(DiscoveryCommand::Shutdown);
         }
     }
@@ -1069,7 +1084,8 @@ pub fn run() {
             clear_conversation_history,
             clear_all_history,
             send_p2p_file_path,
-            open_downloaded_file
+            open_downloaded_file,
+            pick_file_dialog
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

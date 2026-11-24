@@ -312,6 +312,10 @@ export async function openDownloadedFile(filePath: string): Promise<void> {
   return invoke<void>("open_downloaded_file", { filePath });
 }
 
+export async function pickFileDialog(): Promise<string | null> {
+  return invoke<string | null>("pick_file_dialog");
+}
+
 export async function subscribeFileTransferProgress(
   callback: (progress: FileTransferProgress) => void
 ): Promise<UnlistenFn> {

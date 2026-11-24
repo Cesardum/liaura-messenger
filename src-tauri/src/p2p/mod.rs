@@ -31,6 +31,18 @@ pub struct WireEnvelope {
     pub recipient_peer_id: String,
     pub timestamp_ms: u64,
     pub payload: String,
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub profile_name: Option<String>,
+    #[serde(default)]
+    pub profile_message: Option<String>,
+    #[serde(default)]
+    pub profile_status: Option<String>,
+}
+
+fn default_kind() -> String {
+    "chat".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,6 +96,10 @@ mod tests {
             recipient_peer_id: "12D3KooWDest".to_string(),
             timestamp_ms: now_ms(),
             payload: "Olá via Noise!".to_string(),
+            kind: "chat".to_string(),
+            profile_name: None,
+            profile_message: None,
+            profile_status: None,
         };
         assert!(validate_incoming_envelope(&peer_id, &env).is_ok());
     }
@@ -98,6 +114,10 @@ mod tests {
             recipient_peer_id: "12D3KooWDest".to_string(),
             timestamp_ms: now_ms(),
             payload: "Tentativa de spoofing".to_string(),
+            kind: "chat".to_string(),
+            profile_name: None,
+            profile_message: None,
+            profile_status: None,
         };
         let err = validate_incoming_envelope(&peer_id, &env).unwrap_err();
         assert!(err.contains("Spoofing detectado"));
@@ -113,6 +133,10 @@ mod tests {
             recipient_peer_id: "12D3KooWDest".to_string(),
             timestamp_ms: now_ms(),
             payload: "   ".to_string(),
+            kind: "chat".to_string(),
+            profile_name: None,
+            profile_message: None,
+            profile_status: None,
         };
         assert!(validate_incoming_envelope(&peer_id, &env).is_err());
     }

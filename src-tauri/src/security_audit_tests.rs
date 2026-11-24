@@ -16,6 +16,10 @@ fn adversarial_rejects_peer_id_spoofing() {
         recipient_peer_id: "12D3KooWVictim".to_string(),
         timestamp_ms: now_ms(),
         payload: "spoof".to_string(),
+        kind: "chat".to_string(),
+        profile_name: None,
+        profile_message: None,
+        profile_status: None,
     };
     assert!(validate_incoming_envelope(&real_peer, &env).is_err());
 }
@@ -29,6 +33,10 @@ fn adversarial_rejects_oversized_payload() {
         recipient_peer_id: "12D3KooWVictim".to_string(),
         timestamp_ms: now_ms(),
         payload: "X".repeat(MAX_PAYLOAD_BYTES + 1),
+        kind: "chat".to_string(),
+        profile_name: None,
+        profile_message: None,
+        profile_status: None,
     };
     assert!(validate_incoming_envelope(&peer, &env).is_err());
 }

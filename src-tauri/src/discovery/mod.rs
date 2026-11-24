@@ -24,6 +24,9 @@ use tokio::sync::{mpsc, oneshot};
 pub struct DiscoveredPeer {
     pub peer_id: String,
     pub short_peer_id: String,
+    pub display_name: Option<String>,
+    pub personal_message: Option<String>,
+    pub status: Option<String>,
     pub addresses: Vec<String>,
     pub source: String,
     pub last_seen_epoch: u64,
@@ -38,6 +41,7 @@ pub struct LocalNodeInfo {
     pub status: String,
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum DiscoveryCommand {
     Dial(Multiaddr),
@@ -243,6 +247,9 @@ pub fn start_discovery_engine(
                                     let entry = map.entry(pid.clone()).or_insert_with(|| DiscoveredPeer {
                                         peer_id: pid.clone(),
                                         short_peer_id: format_short_peer_id(&pid),
+                                        display_name: None,
+                                        personal_message: None,
+                                        status: None,
                                         addresses: Vec::new(),
                                         source: "mDNS".to_string(),
                                         last_seen_epoch: now_epoch(),
@@ -294,18 +301,51 @@ pub fn start_discovery_engine(
                                     }
                                     let ack = match validate_incoming_envelope(&peer, &request) {
                                         Ok(()) => {
-                                            let stored = StoredMessage {
-                                                message_id: request.message_id.clone(),
-                                                peer_id: peer.to_string(),
-                                                direction: "in".to_string(),
-                                                content: request.payload.clone(),
-                                                timestamp_ms: request.timestamp_ms,
-                                                delivered: true,
-                                                read_at_ms: None,
-                                            };
-                                            let _ = storage::save_p2p_message(&db_path_loop, &stored);
-                                            if let Some(app_handle) = &app {
-                                                let _ = app_handle.emit("p2p://message-received", stored);
+                                            if request.kind == "profile" {
+                                                let pid = peer.to_string();
+                                                if let Ok(mut map) = peers_ref.write() {
+                                                    if let Some(entry) = map.get_mut(&pid) {
+                                                        entry.display_name = request.profile_name.clone();
+                                                        entry.personal_message = request.profile_message.clone();
+                                                        entry.status = request.profile_status.clone();
+                                                    }
+                                                }
+                                                if let Some(name) = &request.profile_name {
+                                                    let _ = storage::update_contact_presence(
+                                                        &db_path_loop,
+                                                        &pid,
+                                                        name,
+                                                        request.profile_message.as_deref().unwrap_or(""),
+                                                        now_ms(),
+                                                    );
+                                                }
+                                                if let Some(app_handle) = &app {
+                                                    let _ = app_handle.emit("peer-profile-updated", pid);
+                                                }
+                                            } else {
+                                                let pid = peer.to_string();
+                                                let stored = StoredMessage {
+                                                    message_id: request.message_id.clone(),
+                                                    peer_id: pid.clone(),
+                                                    direction: "in".to_string(),
+                                                    content: request.payload.clone(),
+                                                    timestamp_ms: request.timestamp_ms,
+                                                    delivered: true,
+                                                    read_at_ms: None,
+                                                };
+                                                let _ = storage::save_p2p_message(&db_path_loop, &stored);
+                                                if let Some(app_handle) = &app {
+                                                    let _ = crate::window_manager::open_or_focus_secondary_window(
+                                                        app_handle,
+                                                        &pid,
+                                                        &format!("LiAura — {}", format_short_peer_id(&pid)),
+                                                    );
+                                                    if request.kind == "nudge" {
+                                                        let _ = app_handle.emit("p2p://nudge-received", pid);
+                                                    } else {
+                                                        let _ = app_handle.emit("p2p://message-received", stored);
+                                                    }
+                                                }
                                             }
                                             WireAck {
                                                 message_id: request.message_id,
@@ -358,6 +398,9 @@ pub fn start_discovery_engine(
                                 let entry = map.entry(pid.clone()).or_insert_with(|| DiscoveredPeer {
                                     peer_id: pid.clone(),
                                     short_peer_id: format_short_peer_id(&pid),
+                                    display_name: None,
+                                    personal_message: None,
+                                    status: None,
                                     addresses: Vec::new(),
                                     source: "Manual".to_string(),
                                     last_seen_epoch: now_epoch(),
@@ -460,6 +503,10 @@ mod tests {
             recipient_peer_id: info_b.peer_id.clone(),
             timestamp_ms: now_ms(),
             payload: "Olá Nó B via Noise!".to_string(),
+            kind: "chat".to_string(),
+            profile_name: None,
+            profile_message: None,
+            profile_status: None,
         };
         state_a
             .cmd_tx

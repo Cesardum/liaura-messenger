@@ -1,6 +1,7 @@
 pub mod contacts;
 pub mod discovery;
 pub mod enterprise;
+pub mod enterprise_server;
 pub mod events;
 pub mod file_transfer;
 pub mod identity;

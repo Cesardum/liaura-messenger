@@ -121,6 +121,7 @@ pub fn init_database(db_path: &Path) -> Result<String, String> {
             display_name TEXT NOT NULL,
             personal_message TEXT NOT NULL,
             status TEXT NOT NULL,
+            avatar_data_url TEXT,
             updated_at_ms INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS ui_preferences (
@@ -185,6 +186,10 @@ pub fn init_database(db_path: &Path) -> Result<String, String> {
     )
     .map_err(|e| format!("Falha ao atualizar schema_version: {e}"))?;
 
+    let _ = conn.execute(
+        "ALTER TABLE local_profile ADD COLUMN avatar_data_url TEXT",
+        [],
+    );
     let version: String = conn
         .query_row(
             "SELECT value FROM app_meta WHERE key = 'schema_version'",
@@ -390,7 +395,7 @@ pub fn get_local_profile(db_path: &Path) -> Result<LocalProfile, String> {
     let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
     let mut stmt = conn
         .prepare(
-            "SELECT display_name, personal_message, status, updated_at_ms
+            "SELECT display_name, personal_message, status, avatar_data_url, updated_at_ms
              FROM local_profile WHERE id = 1",
         )
         .map_err(|e| format!("Falha ao preparar consulta de perfil: {e}"))?;
@@ -403,12 +408,12 @@ pub fn get_local_profile(db_path: &Path) -> Result<LocalProfile, String> {
         .next()
         .map_err(|e| format!("Erro ao ler perfil: {e}"))?
     {
-        let ts: i64 = row.get(3).map_err(|e| format!("Erro timestamp: {e}"))?;
+        let ts: i64 = row.get(4).map_err(|e| format!("Erro timestamp: {e}"))?;
         Ok(LocalProfile {
             display_name: row.get(0).map_err(|e| format!("Erro nome: {e}"))?,
             personal_message: row.get(1).map_err(|e| format!("Erro frase: {e}"))?,
             status: row.get(2).map_err(|e| format!("Erro status: {e}"))?,
-            avatar_data_url: None,
+            avatar_data_url: row.get(3).unwrap_or(None),
             email: None,
             email_verified: false,
             updated_at_ms: ts.max(0) as u64,
@@ -429,17 +434,19 @@ pub fn get_local_profile(db_path: &Path) -> Result<LocalProfile, String> {
 pub fn update_local_profile(db_path: &Path, profile: &LocalProfile) -> Result<(), String> {
     let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
     conn.execute(
-        "INSERT INTO local_profile (id, display_name, personal_message, status, updated_at_ms)
-         VALUES (1, ?1, ?2, ?3, ?4)
+        "INSERT INTO local_profile (id, display_name, personal_message, status, avatar_data_url, updated_at_ms)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(id) DO UPDATE SET
             display_name = excluded.display_name,
             personal_message = excluded.personal_message,
             status = excluded.status,
+            avatar_data_url = excluded.avatar_data_url,
             updated_at_ms = excluded.updated_at_ms",
         params![
             profile.display_name.trim(),
             profile.personal_message.trim(),
             profile.status.trim(),
+            profile.avatar_data_url,
             profile.updated_at_ms as i64
         ],
     )

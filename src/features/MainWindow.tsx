@@ -15,12 +15,16 @@ import {
   fetchInviteCode,
   fetchLocalNodeInfo,
   fetchLocalProfile,
+  listContacts,
   openSecondaryWindow,
+  respondFriendRequest,
   saveLocalProfile,
   saveUiPreferences,
   sendFriendRequest,
+  subscribeContactsUpdated,
   subscribePeerDiscovered,
   subscribePeerExpired,
+  type ContactRecord,
   type DiscoveredPeer,
   type LocalNodeInfo,
 } from "../services/tauriBridge";
@@ -34,15 +38,15 @@ function resizeImageToDataUrl(file: File): Promise<string> {
       img.onerror = () => reject(new Error("Imagem inválida."));
       img.onload = () => {
         const canvas = document.createElement("canvas");
-        canvas.width = 160;
-        canvas.height = 160;
+        canvas.width = 128;
+        canvas.height = 128;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           reject(new Error("Canvas indisponível."));
           return;
         }
-        ctx.drawImage(img, 0, 0, 160, 160);
-        resolve(canvas.toDataURL("image/webp", 0.85));
+        ctx.drawImage(img, 0, 0, 128, 128);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
       };
       img.src = String(reader.result);
     };
@@ -53,6 +57,7 @@ function resizeImageToDataUrl(file: File): Promise<string> {
 export function MainWindow({ onLogout }: { onLogout?: () => void }) {
   const [nodeInfo, setNodeInfo] = useState<LocalNodeInfo | null>(null);
   const [peers, setPeers] = useState<DiscoveredPeer[]>([]);
+  const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [displayName, setDisplayName] = useState("Usuário LiAura");
   const [personalMessage, setPersonalMessage] = useState("");
   const [presence, setPresence] = useState<PresenceStatus>("online");
@@ -75,11 +80,12 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchLocalNodeInfo(), fetchDiscoveredPeers(), fetchLocalProfile()])
-      .then(([localNode, initialPeers, profile]) => {
+    Promise.all([fetchLocalNodeInfo(), fetchDiscoveredPeers(), fetchLocalProfile(), listContacts()])
+      .then(([localNode, initialPeers, profile, initialContacts]) => {
         if (!active) return;
         setNodeInfo(localNode);
         setPeers(initialPeers);
+        setContacts(initialContacts);
         setDisplayName(profile.display_name);
         setPersonalMessage(profile.personal_message);
         setPresence((profile.status as PresenceStatus) || "online");
@@ -101,6 +107,13 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
     subscribePeerExpired((peerId) => {
       if (!active) return;
       setPeers((prev) => prev.filter((p) => p.peer_id !== peerId));
+    }).then((fn) => unlisteners.push(fn));
+
+    subscribeContactsUpdated(() => {
+      if (!active) return;
+      void listContacts().then((c) => {
+        if (active) setContacts(c);
+      });
     }).then((fn) => unlisteners.push(fn));
 
     return () => {
@@ -310,6 +323,49 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
 
       {/* Zona 3: Lista de Contatos em Grupos Expansíveis */}
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: "8px" }}>
+        {contacts.some((c) => c.relationship_status === "pending_incoming") && (
+          <GlassCard accent>
+            <div className="card-title">
+              Solicitações Recebidas ({contacts.filter((c) => c.relationship_status === "pending_incoming").length})
+            </div>
+            <ul className="peer-list">
+              {contacts
+                .filter((c) => c.relationship_status === "pending_incoming")
+                .map((c) => (
+                  <li key={c.peer_id} className="peer-item" style={{ cursor: "default" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <AvatarFrame initials={c.display_name} size="sm" avatarUrl={c.avatar_data_url} />
+                      <div className="meta-value" style={{ fontSize: "12px" }}>{c.display_name}</div>
+                    </div>
+                    <div style={{ display: "flex", gap: "4px" }}>
+                      <LiAuraButton
+                        variant="primary"
+                        size="sm"
+                        onClick={() =>
+                          void respondFriendRequest(c.peer_id, true).then(() =>
+                            listContacts().then(setContacts)
+                          )
+                        }
+                      >
+                        Aceitar
+                      </LiAuraButton>
+                      <LiAuraButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          void respondFriendRequest(c.peer_id, false).then(() =>
+                            listContacts().then(setContacts)
+                          )
+                        }
+                      >
+                        Recusar
+                      </LiAuraButton>
+                    </div>
+                  </li>
+                ))}
+            </ul>
+          </GlassCard>
+        )}
         <GlassCard>
           <SectionHeader
             title="Descobertos na Rede Local (LAN)"

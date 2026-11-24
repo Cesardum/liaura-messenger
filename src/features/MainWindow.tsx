@@ -346,7 +346,33 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
                         </div>
                       </div>
                     </div>
-                    <span className="window-pill">{peer.source}</span>
+                    <div style={{ display: "flex", gap: "4px" }}>
+                      <LiAuraButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void sendFriendRequest(peer.peer_id, peer.short_peer_id)
+                            .then(() => setFeedback(`Solicitação enviada para ${peer.short_peer_id}.`))
+                            .catch((err) => setFeedback(`Erro: ${String(err)}`));
+                        }}
+                      >
+                        + Adicionar
+                      </LiAuraButton>
+                      <LiAuraButton
+                        variant="primary"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void openSecondaryWindow(
+                            peer.peer_id.slice(0, 32),
+                            `LiAura — ${peer.short_peer_id}`
+                          );
+                        }}
+                      >
+                        Mensagem
+                      </LiAuraButton>
+                    </div>
                   </li>
                 ))}
               </ul>

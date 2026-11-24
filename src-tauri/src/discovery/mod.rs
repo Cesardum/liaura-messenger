@@ -46,6 +46,7 @@ pub enum DiscoveryCommand {
         envelope: WireEnvelope,
         reply_tx: oneshot::Sender<Result<WireAck, String>>,
     },
+    Shutdown,
 }
 
 #[derive(Clone)]
@@ -208,6 +209,10 @@ pub fn start_discovery_engine(
                             let msg_id = envelope.message_id.clone();
                             let req_id = swarm.behaviour_mut().messaging.send_request(&target_peer_id, envelope);
                             pending_acks.insert(req_id, (msg_id, reply_tx));
+                        }
+                        DiscoveryCommand::Shutdown => {
+                            println!("[LIAURA-P2P] Encerrando Swarm da conta atual...");
+                            break;
                         }
                     }
                 }

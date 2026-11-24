@@ -112,9 +112,7 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
   };
 
   const triggerNudge = () => {
-    setShaking(true);
-    playLiAuraSound("nudge", "online", false);
-    setTimeout(() => setShaking(false), 500);
+    setStatusText("Você acabou de chamar a atenção do contato.");
     void sendP2pNudge(targetPeerId).catch((err) => setStatusText(`Erro nudge: ${String(err)}`));
   };
 

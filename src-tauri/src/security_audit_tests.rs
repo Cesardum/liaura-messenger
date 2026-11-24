@@ -20,6 +20,7 @@ fn adversarial_rejects_peer_id_spoofing() {
         profile_name: None,
         profile_message: None,
         profile_status: None,
+        profile_avatar: None,
     };
     assert!(validate_incoming_envelope(&real_peer, &env).is_err());
 }
@@ -37,6 +38,7 @@ fn adversarial_rejects_oversized_payload() {
         profile_name: None,
         profile_message: None,
         profile_status: None,
+        profile_avatar: None,
     };
     assert!(validate_incoming_envelope(&peer, &env).is_err());
 }

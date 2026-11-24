@@ -1,10 +1,13 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { LoginScreen } from "./features/LoginScreen";
 import { MainWindow } from "./features/MainWindow";
 import { SecondaryWindow } from "./features/SecondaryWindow";
 import {
   fetchUiPreferences,
   getWindowParam,
+  logoutLocalAccount,
   subscribeUiPreferencesUpdated,
+  type LocalAccountSummary,
   type UiPreferences,
 } from "./services/tauriBridge";
 
@@ -19,6 +22,7 @@ export function applyUiPreferences(prefs: UiPreferences) {
 
 export function App() {
   const windowLabel = getWindowParam(window.location.search);
+  const [activeAccount, setActiveAccount] = useState<LocalAccountSummary | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -45,7 +49,17 @@ export function App() {
     return <SecondaryWindow windowLabel={windowLabel} />;
   }
 
-  return <MainWindow />;
+  if (!activeAccount) {
+    return <LoginScreen onAuthenticated={(acc) => setActiveAccount(acc)} />;
+  }
+
+  return (
+    <MainWindow
+      onLogout={() => {
+        void logoutLocalAccount().finally(() => setActiveAccount(null));
+      }}
+    />
+  );
 }
 
 export default App;

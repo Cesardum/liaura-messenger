@@ -9,8 +9,10 @@ import { LIAURA_EMOTICONS, parseEmoticonSegments } from "../services/emoticons";
 import { playLiAuraSound } from "../services/soundEngine";
 import {
   closeCurrentWindow,
+  fetchDiscoveredPeers,
   fetchLocalProfile,
   fetchP2pMessages,
+  listContacts,
   sendP2pMessage,
   sendP2pNudge,
   subscribeMessageDelivered,
@@ -36,6 +38,8 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [localName, setLocalName] = useState("Você");
   const [localAvatar, setLocalAvatar] = useState<string | null>(null);
+  const [remoteName, setRemoteName] = useState(`Contato (${targetPeerId.slice(0, 8)})`);
+  const [remoteAvatar, setRemoteAvatar] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [statusText, setStatusText] = useState("Conectado");
   const [showEmoticons, setShowEmoticons] = useState(false);
@@ -44,12 +48,23 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchP2pMessages(targetPeerId), fetchLocalProfile()])
-      .then(([list, profile]) => {
+    Promise.all([
+      fetchP2pMessages(targetPeerId),
+      fetchLocalProfile(),
+      fetchDiscoveredPeers(),
+      listContacts(),
+    ])
+      .then(([list, profile, peers, contacts]) => {
         if (!active) return;
         setMessages(list);
         setLocalName(profile.display_name || "Você");
         setLocalAvatar(profile.avatar_data_url ?? null);
+        const contact = contacts.find((c) => c.peer_id === targetPeerId);
+        const peer = peers.find((p) => p.peer_id === targetPeerId);
+        const name = contact?.display_name || peer?.display_name;
+        const avatar = contact?.avatar_data_url || peer?.avatar_data_url || null;
+        if (name) setRemoteName(name);
+        if (avatar) setRemoteAvatar(avatar);
       })
       .catch(() => {});
 
@@ -121,9 +136,14 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
       {/* Cabeçalho MSN Clássico */}
       <header className="brand-header">
         <div className="brand-title">
-          <AvatarFrame initials={targetPeerId} size="md" status="online" />
+          <AvatarFrame
+            initials={remoteName}
+            size="md"
+            status="online"
+            avatarUrl={remoteAvatar}
+          />
           <div>
-            <div className="brand-name">Contato ({targetPeerId.slice(0, 8)})</div>
+            <div className="brand-name">{remoteName}</div>
             <div className="brand-subtitle">{statusText}</div>
           </div>
         </div>

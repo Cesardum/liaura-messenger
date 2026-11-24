@@ -410,6 +410,7 @@ async fn send_friend_request(
 
 #[tauri::command]
 async fn respond_friend_request(
+    app: AppHandle,
     session: State<'_, SessionState>,
     peer_id: String,
     accept: bool,
@@ -417,6 +418,7 @@ async fn respond_friend_request(
     let state = active_discovery(&session)?;
     let status = if accept { "accepted" } else { "rejected" };
     storage::update_relationship_status(&state.db_path, peer_id.trim(), status)?;
+    let _ = tauri::Emitter::emit(&app, "contacts://updated", peer_id.trim());
     if accept {
         if let Ok(target_pid) = peer_id.trim().parse::<PeerId>() {
             let local_pid = state

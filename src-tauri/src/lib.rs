@@ -130,6 +130,7 @@ async fn send_p2p_message(
         content: trimmed.to_string(),
         timestamp_ms: ts,
         delivered: false,
+        read_at_ms: None,
     };
     storage::save_p2p_message(&state.db_path, &stored)?;
 
@@ -155,6 +156,18 @@ fn get_p2p_messages(
     peer_id: String,
 ) -> Result<Vec<StoredMessage>, String> {
     storage::list_p2p_messages(&state.db_path, peer_id.trim())
+}
+
+#[tauri::command]
+fn mark_messages_read(
+    app: AppHandle,
+    state: State<'_, DiscoveryState>,
+    peer_id: String,
+) -> Result<(), String> {
+    let ts = now_ms();
+    storage::mark_p2p_messages_read(&state.db_path, peer_id.trim(), ts)?;
+    let _ = tauri::Emitter::emit(&app, "p2p://messages-read", peer_id.trim());
+    Ok(())
 }
 
 #[tauri::command]
@@ -318,6 +331,7 @@ pub fn run() {
             add_manual_peer,
             send_p2p_message,
             get_p2p_messages,
+            mark_messages_read,
             get_local_profile,
             update_local_profile,
             get_invite_code,

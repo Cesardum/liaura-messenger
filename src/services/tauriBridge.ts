@@ -37,6 +37,7 @@ export interface StoredMessage {
   content: string;
   timestamp_ms: number;
   delivered: boolean;
+  read_at_ms?: number | null;
 }
 
 export interface WireAck {
@@ -131,6 +132,10 @@ export async function sendP2pMessage(
 
 export async function fetchP2pMessages(peerId: string): Promise<StoredMessage[]> {
   return invoke<StoredMessage[]>("get_p2p_messages", { peerId });
+}
+
+export async function markMessagesRead(peerId: string): Promise<void> {
+  return invoke<void>("mark_messages_read", { peerId });
 }
 
 export async function subscribeMessageReceived(

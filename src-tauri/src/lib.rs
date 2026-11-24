@@ -6,6 +6,7 @@ pub mod identity;
 pub mod messaging;
 pub mod p2p;
 pub mod presence;
+pub mod rtc;
 pub mod storage;
 pub mod tray;
 pub mod window_manager;

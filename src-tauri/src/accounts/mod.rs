@@ -178,6 +178,15 @@ mod tests {
         assert!(verify_local_login(&dir, "turno_manha", "segredo1").is_ok());
         assert!(verify_local_login(&dir, "turno_manha", "errada").is_err());
 
+        let kp1 = crate::identity::load_or_create_keypair(&account_data_dir(&dir, &a1.account_id))
+            .expect("Keypair conta 1");
+        let kp2 = crate::identity::load_or_create_keypair(&account_data_dir(&dir, &a2.account_id))
+            .expect("Keypair conta 2");
+        assert_ne!(
+            libp2p::PeerId::from(kp1.public()),
+            libp2p::PeerId::from(kp2.public())
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

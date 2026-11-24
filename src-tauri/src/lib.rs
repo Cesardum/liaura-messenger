@@ -24,7 +24,49 @@ use enterprise::{ContactOrgAssignment, Department, Organization};
 use libp2p::PeerId;
 use p2p::{now_ms, WireAck, WireEnvelope, MAX_PAYLOAD_BYTES};
 use serde::Serialize;
+use std::sync::Mutex;
 use storage::{ChatGroup, ContactRecord, GroupMessage, LocalProfile, StoredMessage, UiPreferences};
+
+pub struct SessionState {
+    pub discovery: Mutex<Option<DiscoveryState>>,
+}
+
+fn active_discovery(session: &State<'_, SessionState>) -> Result<DiscoveryState, String> {
+    session
+        .discovery
+        .lock()
+        .map_err(|_| "Sessão indisponível".to_string())?
+        .clone()
+        .ok_or_else(|| "Nenhuma conta autenticada.".to_string())
+}
+
+fn start_account_session(
+    app: &AppHandle,
+    session: &State<'_, SessionState>,
+    acc_dir: &std::path::Path,
+) -> Result<(), String> {
+    let prev = session
+        .discovery
+        .lock()
+        .map_err(|_| "Sessão indisponível".to_string())?
+        .take();
+    if let Some(old) = prev {
+        let _ = old.cmd_tx.try_send(DiscoveryCommand::Shutdown);
+    }
+
+    let db_path = acc_dir.join("liaura.db");
+    let handle = app.clone();
+    let new_state = tauri::async_runtime::block_on(async move {
+        discovery::start_discovery_engine(Some(handle), db_path)
+    })?;
+
+    let mut guard = session
+        .discovery
+        .lock()
+        .map_err(|_| "Sessão indisponível".to_string())?;
+    *guard = Some(new_state);
+    Ok(())
+}
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -69,7 +111,8 @@ fn get_open_windows(app: AppHandle) -> Vec<String> {
 }
 
 #[tauri::command]
-fn get_local_node_info(state: State<'_, DiscoveryState>) -> Result<LocalNodeInfo, String> {
+fn get_local_node_info(session: State<'_, SessionState>) -> Result<LocalNodeInfo, String> {
+    let state = active_discovery(&session)?;
     state
         .local_info
         .read()
@@ -78,7 +121,8 @@ fn get_local_node_info(state: State<'_, DiscoveryState>) -> Result<LocalNodeInfo
 }
 
 #[tauri::command]
-fn get_discovered_peers(state: State<'_, DiscoveryState>) -> Result<Vec<DiscoveredPeer>, String> {
+fn get_discovered_peers(session: State<'_, SessionState>) -> Result<Vec<DiscoveredPeer>, String> {
+    let state = active_discovery(&session)?;
     let guard = state
         .peers
         .read()
@@ -90,9 +134,10 @@ fn get_discovered_peers(state: State<'_, DiscoveryState>) -> Result<Vec<Discover
 
 #[tauri::command]
 async fn add_manual_peer(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     address: String,
 ) -> Result<String, String> {
+    let state = active_discovery(&session)?;
     let multiaddr = discovery::parse_manual_address(&address)?;
     let addr_str = multiaddr.to_string();
     state
@@ -105,10 +150,11 @@ async fn add_manual_peer(
 
 #[tauri::command]
 async fn send_p2p_message(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     target_peer_id: String,
     content: String,
 ) -> Result<WireAck, String> {
+    let state = active_discovery(&session)?;
     let trimmed = content.trim();
     if trimmed.is_empty() || trimmed.len() > MAX_PAYLOAD_BYTES {
         return Err("Mensagem vazia ou acima do limite permitido.".to_string());
@@ -163,18 +209,20 @@ async fn send_p2p_message(
 
 #[tauri::command]
 fn get_p2p_messages(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     peer_id: String,
 ) -> Result<Vec<StoredMessage>, String> {
+    let state = active_discovery(&session)?;
     storage::list_p2p_messages(&state.db_path, peer_id.trim())
 }
 
 #[tauri::command]
 fn mark_messages_read(
     app: AppHandle,
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     peer_id: String,
 ) -> Result<(), String> {
+    let state = active_discovery(&session)?;
     let ts = now_ms();
     storage::mark_p2p_messages_read(&state.db_path, peer_id.trim(), ts)?;
     let _ = tauri::Emitter::emit(&app, "p2p://messages-read", peer_id.trim());
@@ -182,19 +230,21 @@ fn mark_messages_read(
 }
 
 #[tauri::command]
-fn get_local_profile(state: State<'_, DiscoveryState>) -> Result<LocalProfile, String> {
+fn get_local_profile(session: State<'_, SessionState>) -> Result<LocalProfile, String> {
+    let state = active_discovery(&session)?;
     storage::get_local_profile(&state.db_path)
 }
 
 #[tauri::command]
 fn update_local_profile(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     display_name: String,
     personal_message: String,
     status: String,
     avatar_data_url: Option<String>,
     email: Option<String>,
 ) -> Result<LocalProfile, String> {
+    let state = active_discovery(&session)?;
     identity::validate_avatar_data_url(&avatar_data_url)?;
     let profile = LocalProfile {
         display_name: if display_name.trim().is_empty() {
@@ -216,7 +266,8 @@ fn update_local_profile(
 }
 
 #[tauri::command]
-fn get_invite_code(state: State<'_, DiscoveryState>) -> Result<String, String> {
+fn get_invite_code(session: State<'_, SessionState>) -> Result<String, String> {
+    let state = active_discovery(&session)?;
     let guard = state
         .local_info
         .read()
@@ -230,32 +281,36 @@ fn get_invite_code(state: State<'_, DiscoveryState>) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn get_ui_preferences(state: State<'_, DiscoveryState>) -> Result<UiPreferences, String> {
+fn get_ui_preferences(session: State<'_, SessionState>) -> Result<UiPreferences, String> {
+    let state = active_discovery(&session)?;
     storage::get_ui_preferences(&state.db_path)
 }
 
 #[tauri::command]
 fn update_ui_preferences(
     app: AppHandle,
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     preferences: UiPreferences,
 ) -> Result<UiPreferences, String> {
+    let state = active_discovery(&session)?;
     storage::update_ui_preferences(&state.db_path, &preferences)?;
     let _ = tauri::Emitter::emit(&app, "ui://preferences-updated", &preferences);
     Ok(preferences)
 }
 
 #[tauri::command]
-fn list_contacts(state: State<'_, DiscoveryState>) -> Result<Vec<ContactRecord>, String> {
+fn list_contacts(session: State<'_, SessionState>) -> Result<Vec<ContactRecord>, String> {
+    let state = active_discovery(&session)?;
     storage::list_contacts(&state.db_path)
 }
 
 #[tauri::command]
 fn send_friend_request(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     peer_id: String,
     display_name: String,
 ) -> Result<(), String> {
+    let state = active_discovery(&session)?;
     let _: PeerId = peer_id
         .trim()
         .parse()
@@ -279,39 +334,44 @@ fn send_friend_request(
 
 #[tauri::command]
 fn respond_friend_request(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     peer_id: String,
     accept: bool,
 ) -> Result<(), String> {
+    let state = active_discovery(&session)?;
     let status = if accept { "accepted" } else { "rejected" };
     storage::update_relationship_status(&state.db_path, peer_id.trim(), status)
 }
 
 #[tauri::command]
-fn block_contact(state: State<'_, DiscoveryState>, peer_id: String) -> Result<(), String> {
+fn block_contact(session: State<'_, SessionState>, peer_id: String) -> Result<(), String> {
+    let state = active_discovery(&session)?;
     storage::update_relationship_status(&state.db_path, peer_id.trim(), "blocked")
 }
 
 #[tauri::command]
-fn unblock_contact(state: State<'_, DiscoveryState>, peer_id: String) -> Result<(), String> {
+fn unblock_contact(session: State<'_, SessionState>, peer_id: String) -> Result<(), String> {
+    let state = active_discovery(&session)?;
     storage::update_relationship_status(&state.db_path, peer_id.trim(), "accepted")
 }
 
 #[tauri::command]
 fn update_contact_group(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     peer_id: String,
     group_name: String,
 ) -> Result<(), String> {
+    let state = active_discovery(&session)?;
     storage::update_contact_group(&state.db_path, peer_id.trim(), &group_name)
 }
 
 #[tauri::command]
 fn create_chat_group(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     title: String,
     member_peer_ids: Vec<String>,
 ) -> Result<ChatGroup, String> {
+    let state = active_discovery(&session)?;
     let trimmed = title.trim();
     if trimmed.is_empty() {
         return Err("Título do grupo não pode ser vazio.".to_string());
@@ -344,16 +404,18 @@ fn create_chat_group(
 }
 
 #[tauri::command]
-fn list_chat_groups(state: State<'_, DiscoveryState>) -> Result<Vec<ChatGroup>, String> {
+fn list_chat_groups(session: State<'_, SessionState>) -> Result<Vec<ChatGroup>, String> {
+    let state = active_discovery(&session)?;
     storage::list_chat_groups(&state.db_path)
 }
 
 #[tauri::command]
 fn add_group_member(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     group_id: String,
     peer_id: String,
 ) -> Result<(), String> {
+    let state = active_discovery(&session)?;
     storage::add_group_member(
         &state.db_path,
         group_id.trim(),
@@ -365,10 +427,11 @@ fn add_group_member(
 
 #[tauri::command]
 fn send_group_message(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     group_id: String,
     content: String,
 ) -> Result<GroupMessage, String> {
+    let state = active_discovery(&session)?;
     let trimmed = content.trim();
     if trimmed.is_empty() || trimmed.len() > MAX_PAYLOAD_BYTES {
         return Err("Mensagem de grupo vazia ou acima do limite.".to_string());
@@ -394,28 +457,31 @@ fn send_group_message(
 
 #[tauri::command]
 fn get_group_messages(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     group_id: String,
 ) -> Result<Vec<GroupMessage>, String> {
+    let state = active_discovery(&session)?;
     storage::list_group_messages(&state.db_path, group_id.trim())
 }
 
 #[tauri::command]
 fn search_messages(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     query: String,
     peer_id: Option<String>,
 ) -> Result<Vec<StoredMessage>, String> {
+    let state = active_discovery(&session)?;
     storage::search_p2p_messages(&state.db_path, &query, peer_id.as_deref())
 }
 
 #[tauri::command]
 fn upsert_organization(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     name: String,
     tax_id: Option<String>,
     mode: String,
 ) -> Result<Organization, String> {
+    let state = active_discovery(&session)?;
     let org = Organization {
         org_id: Uuid::new_v4().to_string(),
         name,
@@ -428,18 +494,20 @@ fn upsert_organization(
 }
 
 #[tauri::command]
-fn get_organization(state: State<'_, DiscoveryState>) -> Result<Option<Organization>, String> {
+fn get_organization(session: State<'_, SessionState>) -> Result<Option<Organization>, String> {
+    let state = active_discovery(&session)?;
     enterprise::get_organization(&state.db_path)
 }
 
 #[tauri::command]
 fn create_department(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     org_id: String,
     name: String,
     description: String,
     sort_order: i32,
 ) -> Result<Department, String> {
+    let state = active_discovery(&session)?;
     let dept = Department {
         dept_id: Uuid::new_v4().to_string(),
         org_id,
@@ -453,17 +521,19 @@ fn create_department(
 
 #[tauri::command]
 fn list_departments(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     org_id: String,
 ) -> Result<Vec<Department>, String> {
+    let state = active_discovery(&session)?;
     enterprise::list_departments(&state.db_path, &org_id)
 }
 
 #[tauri::command]
 fn assign_contact_department(
-    state: State<'_, DiscoveryState>,
+    session: State<'_, SessionState>,
     assignment: ContactOrgAssignment,
 ) -> Result<(), String> {
+    let state = active_discovery(&session)?;
     enterprise::assign_contact_department(&state.db_path, &assignment)
 }
 
@@ -496,6 +566,7 @@ fn list_local_accounts(app: AppHandle) -> Result<Vec<accounts::LocalAccountSumma
 #[tauri::command]
 fn register_local_account(
     app: AppHandle,
+    session: State<'_, SessionState>,
     username: String,
     display_name: String,
     password: String,
@@ -506,7 +577,8 @@ fn register_local_account(
         .map_err(|e| format!("Falha ao resolver app_data_dir: {e}"))?;
     let summary =
         accounts::register_local_account(&base_dir, &username, &display_name, &password, now_ms())?;
-    let acc_db = accounts::account_data_dir(&base_dir, &summary.account_id).join("liaura.db");
+    let acc_dir = accounts::account_data_dir(&base_dir, &summary.account_id);
+    let acc_db = acc_dir.join("liaura.db");
     let _ = storage::init_database(&acc_db)?;
     let _ = storage::update_local_profile(
         &acc_db,
@@ -520,12 +592,14 @@ fn register_local_account(
             updated_at_ms: now_ms(),
         },
     );
+    start_account_session(&app, &session, &acc_dir)?;
     Ok(summary)
 }
 
 #[tauri::command]
 fn login_local_account(
     app: AppHandle,
+    session: State<'_, SessionState>,
     username: String,
     password: String,
 ) -> Result<accounts::LocalAccountSummary, String> {
@@ -533,11 +607,19 @@ fn login_local_account(
         .path()
         .app_data_dir()
         .map_err(|e| format!("Falha ao resolver app_data_dir: {e}"))?;
-    accounts::verify_local_login(&base_dir, &username, &password)
+    let summary = accounts::verify_local_login(&base_dir, &username, &password)?;
+    let acc_dir = accounts::account_data_dir(&base_dir, &summary.account_id);
+    start_account_session(&app, &session, &acc_dir)?;
+    Ok(summary)
 }
 
 #[tauri::command]
-fn logout_local_account(app: AppHandle) -> Result<(), String> {
+fn logout_local_account(app: AppHandle, session: State<'_, SessionState>) -> Result<(), String> {
+    if let Ok(mut guard) = session.discovery.lock() {
+        if let Some(old) = guard.take() {
+            let _ = old.cmd_tx.try_send(DiscoveryCommand::Shutdown);
+        }
+    }
     for (label, win) in app.webview_windows() {
         if label != "main" {
             let _ = win.close();
@@ -550,17 +632,9 @@ fn logout_local_account(app: AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let handle = app.handle().clone();
-            let data_dir = app
-                .path()
-                .app_data_dir()
-                .map_err(|e| std::io::Error::other(format!("Erro app_data_dir: {e}")))?;
-            let db_path = data_dir.join("liaura.db");
-            let discovery_state = tauri::async_runtime::block_on(async {
-                discovery::start_discovery_engine(Some(handle), db_path)
-            })
-            .map_err(|e| std::io::Error::other(format!("Erro ao iniciar motor LAN: {e}")))?;
-            app.manage(discovery_state);
+            app.manage(SessionState {
+                discovery: Mutex::new(None),
+            });
             tray::setup_tray(app.handle())
                 .map_err(|e| std::io::Error::other(format!("Erro ao iniciar bandeja: {e}")))?;
             Ok(())

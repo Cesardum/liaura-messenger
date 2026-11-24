@@ -244,6 +244,119 @@ pub fn list_p2p_messages(db_path: &Path, peer_id: &str) -> Result<Vec<StoredMess
     Ok(result)
 }
 
+pub fn list_queued_p2p_messages(
+    db_path: &Path,
+    peer_id: &str,
+) -> Result<Vec<StoredMessage>, String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT message_id, peer_id, direction, content, timestamp_ms, delivered, read_at_ms
+             FROM p2p_messages
+             WHERE peer_id = ?1 AND direction = 'out' AND delivered = 0
+             ORDER BY timestamp_ms ASC",
+        )
+        .map_err(|e| format!("Falha ao preparar consulta fila: {e}"))?;
+    let rows = stmt
+        .query_map(params![peer_id], |row| {
+            let ts: i64 = row.get(4)?;
+            let deliv: i64 = row.get(5)?;
+            let read_ts: Option<i64> = row.get(6)?;
+            Ok(StoredMessage {
+                message_id: row.get(0)?,
+                peer_id: row.get(1)?,
+                direction: row.get(2)?,
+                content: row.get(3)?,
+                timestamp_ms: ts.max(0) as u64,
+                delivered: deliv != 0,
+                read_at_ms: read_ts.map(|v| v.max(0) as u64),
+            })
+        })
+        .map_err(|e| format!("Falha ao consultar fila: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("Erro ao ler fila: {e}"))?);
+    }
+    Ok(out)
+}
+
+pub fn search_p2p_messages(
+    db_path: &Path,
+    query: &str,
+    peer_id: Option<&str>,
+) -> Result<Vec<StoredMessage>, String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let escaped = trimmed
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    let pattern = format!("%{escaped}%");
+
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let mut out = Vec::new();
+    if let Some(pid) = peer_id.filter(|s| !s.trim().is_empty()) {
+        let mut stmt = conn
+            .prepare(
+                "SELECT message_id, peer_id, direction, content, timestamp_ms, delivered, read_at_ms
+                 FROM p2p_messages
+                 WHERE peer_id = ?1 AND content LIKE ?2 ESCAPE '\\'
+                 ORDER BY timestamp_ms DESC LIMIT 50",
+            )
+            .map_err(|e| format!("Falha ao preparar busca: {e}"))?;
+        let rows = stmt
+            .query_map(params![pid.trim(), pattern], |row| {
+                let ts: i64 = row.get(4)?;
+                let deliv: i64 = row.get(5)?;
+                let read_ts: Option<i64> = row.get(6)?;
+                Ok(StoredMessage {
+                    message_id: row.get(0)?,
+                    peer_id: row.get(1)?,
+                    direction: row.get(2)?,
+                    content: row.get(3)?,
+                    timestamp_ms: ts.max(0) as u64,
+                    delivered: deliv != 0,
+                    read_at_ms: read_ts.map(|v| v.max(0) as u64),
+                })
+            })
+            .map_err(|e| format!("Falha ao buscar mensagens: {e}"))?;
+        for r in rows {
+            out.push(r.map_err(|e| format!("Erro ao ler busca: {e}"))?);
+        }
+    } else {
+        let mut stmt = conn
+            .prepare(
+                "SELECT message_id, peer_id, direction, content, timestamp_ms, delivered, read_at_ms
+                 FROM p2p_messages
+                 WHERE content LIKE ?1 ESCAPE '\\'
+                 ORDER BY timestamp_ms DESC LIMIT 50",
+            )
+            .map_err(|e| format!("Falha ao preparar busca global: {e}"))?;
+        let rows = stmt
+            .query_map(params![pattern], |row| {
+                let ts: i64 = row.get(4)?;
+                let deliv: i64 = row.get(5)?;
+                let read_ts: Option<i64> = row.get(6)?;
+                Ok(StoredMessage {
+                    message_id: row.get(0)?,
+                    peer_id: row.get(1)?,
+                    direction: row.get(2)?,
+                    content: row.get(3)?,
+                    timestamp_ms: ts.max(0) as u64,
+                    delivered: deliv != 0,
+                    read_at_ms: read_ts.map(|v| v.max(0) as u64),
+                })
+            })
+            .map_err(|e| format!("Falha ao buscar mensagens globais: {e}"))?;
+        for r in rows {
+            out.push(r.map_err(|e| format!("Erro ao ler busca global: {e}"))?);
+        }
+    }
+    Ok(out)
+}
+
 pub fn get_local_profile(db_path: &Path) -> Result<LocalProfile, String> {
     let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
     let mut stmt = conn
@@ -688,6 +801,14 @@ mod tests {
         assert!(save_group_message(&db_path, &gmsg).unwrap());
         assert!(!save_group_message(&db_path, &gmsg).unwrap()); // deduplicação
         assert_eq!(list_group_messages(&db_path, "grp-1").unwrap().len(), 1);
+
+        let found = search_p2p_messages(&db_path, "Teste", None).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(
+            search_p2p_messages(&db_path, "'; DROP TABLE p2p_messages; --", None)
+                .unwrap()
+                .is_empty()
+        );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

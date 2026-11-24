@@ -322,6 +322,38 @@ pub fn start_discovery_engine(
                                                 if let Some(app_handle) = &app {
                                                     let _ = app_handle.emit("peer-profile-updated", pid);
                                                 }
+                                            } else if request.kind == "friend_request" {
+                                                let pid = peer.to_string();
+                                                let c = crate::storage::ContactRecord {
+                                                    peer_id: pid.clone(),
+                                                    display_name: request
+                                                        .profile_name
+                                                        .clone()
+                                                        .unwrap_or_else(|| format_short_peer_id(&pid)),
+                                                    personal_message: request
+                                                        .profile_message
+                                                        .clone()
+                                                        .unwrap_or_default(),
+                                                    avatar_data_url: None,
+                                                    group_name: "Geral".to_string(),
+                                                    relationship_status: "pending_incoming".to_string(),
+                                                    fingerprint_verified: false,
+                                                    last_seen_ms: now_ms(),
+                                                };
+                                                let _ = storage::upsert_contact(&db_path_loop, &c);
+                                                if let Some(app_handle) = &app {
+                                                    let _ = app_handle.emit("contacts://updated", pid);
+                                                }
+                                            } else if request.kind == "friend_accept" {
+                                                let pid = peer.to_string();
+                                                let _ = storage::update_relationship_status(
+                                                    &db_path_loop,
+                                                    &pid,
+                                                    "accepted",
+                                                );
+                                                if let Some(app_handle) = &app {
+                                                    let _ = app_handle.emit("contacts://updated", pid);
+                                                }
                                             } else {
                                                 let pid = peer.to_string();
                                                 let stored = StoredMessage {
@@ -392,8 +424,24 @@ pub fn start_discovery_engine(
                         }
                         SwarmEvent::ConnectionEstablished { peer_id, endpoint, .. } => {
                             let pid = peer_id.to_string();
-                            let addr_str = endpoint.get_remote_address().to_string();
+                            let remote_addr = endpoint.get_remote_address().clone();
+                            swarm.add_peer_address(peer_id, remote_addr.clone());
+                            let addr_str = remote_addr.to_string();
                             println!("[LIAURA-P2P] Conexão Noise estabelecida com {pid} ({addr_str})");
+                            if let Ok(prof) = storage::get_local_profile(&db_path_loop) {
+                                let env = WireEnvelope {
+                                    message_id: uuid::Uuid::new_v4().to_string(),
+                                    sender_peer_id: peer_id_str.clone(),
+                                    recipient_peer_id: pid.clone(),
+                                    timestamp_ms: now_ms(),
+                                    payload: "profile".to_string(),
+                                    kind: "profile".to_string(),
+                                    profile_name: Some(prof.display_name),
+                                    profile_message: Some(prof.personal_message),
+                                    profile_status: Some(prof.status),
+                                };
+                                let _ = swarm.behaviour_mut().messaging.send_request(&peer_id, env);
+                            }
                             let updated = if let Ok(mut map) = peers_ref.write() {
                                 let entry = map.entry(pid.clone()).or_insert_with(|| DiscoveredPeer {
                                     peer_id: pid.clone(),

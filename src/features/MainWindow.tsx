@@ -331,18 +331,22 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
                     onClick={() =>
                       void openSecondaryWindow(
                         peer.peer_id,
-                        `LiAura — ${peer.short_peer_id}`
+                        `${peer.display_name || peer.short_peer_id} — LiAura (${displayName})`
                       )
                     }
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-                      <AvatarFrame initials={peer.short_peer_id} size="sm" status="online" />
+                      <AvatarFrame
+                        initials={peer.display_name || peer.short_peer_id}
+                        size="sm"
+                        status="online"
+                      />
                       <div style={{ minWidth: 0 }}>
                         <div className="meta-value" style={{ fontSize: "12px" }}>
-                          Contato na Rede ({peer.short_peer_id.slice(0, 6)})
+                          {peer.display_name || `Contato (${peer.short_peer_id.slice(0, 6)})`}
                         </div>
                         <div className="brand-subtitle" style={{ fontStyle: "italic" }}>
-                          Disponível na rede local
+                          {peer.personal_message || "Disponível na rede local"}
                         </div>
                       </div>
                     </div>
@@ -352,7 +356,10 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
                         size="sm"
                         onClick={(e) => {
                           e.stopPropagation();
-                          void sendFriendRequest(peer.peer_id, peer.short_peer_id)
+                          void sendFriendRequest(
+                            peer.peer_id,
+                            peer.display_name || peer.short_peer_id
+                          )
                             .then(() => setFeedback("Solicitação enviada!"))
                             .catch((err) => setFeedback(`Erro: ${String(err)}`));
                         }}
@@ -366,7 +373,7 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
                           e.stopPropagation();
                           void openSecondaryWindow(
                             peer.peer_id,
-                            `LiAura — ${peer.short_peer_id}`
+                            `${peer.display_name || peer.short_peer_id} — LiAura (${displayName})`
                           );
                         }}
                       >

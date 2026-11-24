@@ -25,6 +25,9 @@ export interface LocalNodeInfo {
 export interface DiscoveredPeer {
   peer_id: string;
   short_peer_id: string;
+  display_name?: string | null;
+  personal_message?: string | null;
+  status?: string | null;
   addresses: string[];
   source: string;
   last_seen_epoch: number;

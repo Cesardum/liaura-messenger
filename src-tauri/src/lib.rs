@@ -13,7 +13,7 @@ use discovery::{DiscoveredPeer, DiscoveryCommand, DiscoveryState, LocalNodeInfo}
 use libp2p::PeerId;
 use p2p::{now_ms, WireAck, WireEnvelope, MAX_PAYLOAD_BYTES};
 use serde::Serialize;
-use storage::{LocalProfile, StoredMessage, UiPreferences};
+use storage::{ContactRecord, LocalProfile, StoredMessage, UiPreferences};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -221,6 +221,67 @@ fn update_ui_preferences(
     Ok(preferences)
 }
 
+#[tauri::command]
+fn list_contacts(state: State<'_, DiscoveryState>) -> Result<Vec<ContactRecord>, String> {
+    storage::list_contacts(&state.db_path)
+}
+
+#[tauri::command]
+fn send_friend_request(
+    state: State<'_, DiscoveryState>,
+    peer_id: String,
+    display_name: String,
+) -> Result<(), String> {
+    let _: PeerId = peer_id
+        .trim()
+        .parse()
+        .map_err(|_| "PeerId inválido.".to_string())?;
+    let contact = ContactRecord {
+        peer_id: peer_id.trim().to_string(),
+        display_name: if display_name.trim().is_empty() {
+            discovery::format_short_peer_id(peer_id.trim())
+        } else {
+            display_name.trim().to_string()
+        },
+        personal_message: String::new(),
+        avatar_data_url: None,
+        group_name: "Geral".to_string(),
+        relationship_status: "pending_outgoing".to_string(),
+        fingerprint_verified: false,
+        last_seen_ms: now_ms(),
+    };
+    storage::upsert_contact(&state.db_path, &contact)
+}
+
+#[tauri::command]
+fn respond_friend_request(
+    state: State<'_, DiscoveryState>,
+    peer_id: String,
+    accept: bool,
+) -> Result<(), String> {
+    let status = if accept { "accepted" } else { "rejected" };
+    storage::update_relationship_status(&state.db_path, peer_id.trim(), status)
+}
+
+#[tauri::command]
+fn block_contact(state: State<'_, DiscoveryState>, peer_id: String) -> Result<(), String> {
+    storage::update_relationship_status(&state.db_path, peer_id.trim(), "blocked")
+}
+
+#[tauri::command]
+fn unblock_contact(state: State<'_, DiscoveryState>, peer_id: String) -> Result<(), String> {
+    storage::update_relationship_status(&state.db_path, peer_id.trim(), "accepted")
+}
+
+#[tauri::command]
+fn update_contact_group(
+    state: State<'_, DiscoveryState>,
+    peer_id: String,
+    group_name: String,
+) -> Result<(), String> {
+    storage::update_contact_group(&state.db_path, peer_id.trim(), &group_name)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -261,7 +322,13 @@ pub fn run() {
             update_local_profile,
             get_invite_code,
             get_ui_preferences,
-            update_ui_preferences
+            update_ui_preferences,
+            list_contacts,
+            send_friend_request,
+            respond_friend_request,
+            block_contact,
+            unblock_contact,
+            update_contact_group
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

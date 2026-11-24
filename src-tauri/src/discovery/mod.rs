@@ -263,6 +263,16 @@ pub fn start_discovery_engine(
                         )) => {
                             match message {
                                 request_response::Message::Request { request, channel, .. } => {
+                                    if storage::is_peer_blocked(&db_path_loop, &peer.to_string()) {
+                                        let ack = WireAck {
+                                            message_id: request.message_id,
+                                            accepted: false,
+                                            received_at_ms: now_ms(),
+                                            reason: Some("Bloqueado".to_string()),
+                                        };
+                                        let _ = swarm.behaviour_mut().messaging.send_response(channel, ack);
+                                        continue;
+                                    }
                                     let ack = match validate_incoming_envelope(&peer, &request) {
                                         Ok(()) => {
                                             let stored = StoredMessage {

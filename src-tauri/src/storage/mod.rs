@@ -397,6 +397,27 @@ pub fn is_peer_blocked(db_path: &Path, peer_id: &str) -> bool {
     matches!(res, Ok(s) if s == "blocked")
 }
 
+pub fn update_contact_presence(
+    db_path: &Path,
+    peer_id: &str,
+    display_name: &str,
+    personal_message: &str,
+    last_seen_ms: u64,
+) -> Result<(), String> {
+    if is_peer_blocked(db_path, peer_id) {
+        return Ok(());
+    }
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "UPDATE contacts
+         SET display_name = ?1, personal_message = ?2, last_seen_ms = ?3
+         WHERE peer_id = ?4 AND relationship_status != 'blocked'",
+        params![display_name, personal_message, last_seen_ms as i64, peer_id],
+    )
+    .map_err(|e| format!("Falha ao atualizar presença do contato: {e}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

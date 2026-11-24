@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod backup;
 pub mod contacts;
 pub mod discovery;
@@ -483,6 +484,68 @@ fn start_business_trial() -> licensing::LicenseStatus {
     licensing::start_trial_status(now_ms())
 }
 
+#[tauri::command]
+fn list_local_accounts(app: AppHandle) -> Result<Vec<accounts::LocalAccountSummary>, String> {
+    let base_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Falha ao resolver app_data_dir: {e}"))?;
+    accounts::list_local_accounts(&base_dir)
+}
+
+#[tauri::command]
+fn register_local_account(
+    app: AppHandle,
+    username: String,
+    display_name: String,
+    password: String,
+) -> Result<accounts::LocalAccountSummary, String> {
+    let base_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Falha ao resolver app_data_dir: {e}"))?;
+    let summary =
+        accounts::register_local_account(&base_dir, &username, &display_name, &password, now_ms())?;
+    let acc_db = accounts::account_data_dir(&base_dir, &summary.account_id).join("liaura.db");
+    let _ = storage::init_database(&acc_db)?;
+    let _ = storage::update_local_profile(
+        &acc_db,
+        &LocalProfile {
+            display_name: summary.display_name.clone(),
+            personal_message: String::new(),
+            status: "online".to_string(),
+            avatar_data_url: None,
+            email: None,
+            email_verified: false,
+            updated_at_ms: now_ms(),
+        },
+    );
+    Ok(summary)
+}
+
+#[tauri::command]
+fn login_local_account(
+    app: AppHandle,
+    username: String,
+    password: String,
+) -> Result<accounts::LocalAccountSummary, String> {
+    let base_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Falha ao resolver app_data_dir: {e}"))?;
+    accounts::verify_local_login(&base_dir, &username, &password)
+}
+
+#[tauri::command]
+fn logout_local_account(app: AppHandle) -> Result<(), String> {
+    for (label, win) in app.webview_windows() {
+        if label != "main" {
+            let _ = win.close();
+        }
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -552,7 +615,11 @@ pub fn run() {
             assign_contact_department,
             get_license_status,
             activate_business_license,
-            start_business_trial
+            start_business_trial,
+            list_local_accounts,
+            register_local_account,
+            login_local_account,
+            logout_local_account
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

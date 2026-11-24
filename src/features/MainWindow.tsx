@@ -50,7 +50,7 @@ function resizeImageToDataUrl(file: File): Promise<string> {
   });
 }
 
-export function MainWindow() {
+export function MainWindow({ onLogout }: { onLogout?: () => void }) {
   const [nodeInfo, setNodeInfo] = useState<LocalNodeInfo | null>(null);
   const [peers, setPeers] = useState<DiscoveredPeer[]>([]);
   const [displayName, setDisplayName] = useState("Usuário LiAura");
@@ -393,23 +393,30 @@ export function MainWindow() {
         }}
       >
         <span>{peers.length} ativo(s) • Modo LAN P2P • Noise</span>
-        <LiAuraButton
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            const nextTheme = theme === "dark" ? "light" : "dark";
-            setTheme(nextTheme);
-            void saveUiPreferences({
-              theme_mode: nextTheme,
-              accent_variant: "royal_purple",
-              glass_intensity: "medium",
-              compact_mode: false,
-              animations_enabled: true,
-            }).catch(() => {});
-          }}
-        >
-          {theme === "dark" ? "Tema Claro" : "Tema Escuro"}
-        </LiAuraButton>
+        <div style={{ display: "flex", gap: "4px" }}>
+          {onLogout && (
+            <LiAuraButton variant="ghost" size="sm" onClick={onLogout}>
+              Trocar Conta
+            </LiAuraButton>
+          )}
+          <LiAuraButton
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              const nextTheme = theme === "dark" ? "light" : "dark";
+              setTheme(nextTheme);
+              void saveUiPreferences({
+                theme_mode: nextTheme,
+                accent_variant: "royal_purple",
+                glass_intensity: "medium",
+                compact_mode: false,
+                animations_enabled: true,
+              }).catch(() => {});
+            }}
+          >
+            {theme === "dark" ? "Tema Claro" : "Tema Escuro"}
+          </LiAuraButton>
+        </div>
       </footer>
     </main>
   );

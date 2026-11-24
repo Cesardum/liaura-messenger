@@ -47,6 +47,24 @@ export interface WireAck {
   reason: string | null;
 }
 
+export interface LocalAccountSummary {
+  account_id: string;
+  username: string;
+  display_name: string;
+  avatar_data_url?: string | null;
+  created_at_ms: number;
+}
+
+export interface ContactRecord {
+  peer_id: string;
+  display_name: string;
+  personal_message: string;
+  avatar_data_url?: string | null;
+  group_name: string;
+  relationship_status: string;
+  fingerprint_verified: boolean;
+  last_seen_ms: number;
+}
 export interface LocalProfile {
   display_name: string;
   personal_message: string;
@@ -186,6 +204,44 @@ export async function sendFriendRequest(
   displayName: string
 ): Promise<void> {
   return invoke<void>("send_friend_request", { peerId, displayName });
+}
+
+export async function listLocalAccounts(): Promise<LocalAccountSummary[]> {
+  return invoke<LocalAccountSummary[]>("list_local_accounts");
+}
+
+export async function registerLocalAccount(
+  username: string,
+  displayName: string,
+  password: string
+): Promise<LocalAccountSummary> {
+  return invoke<LocalAccountSummary>("register_local_account", {
+    username,
+    displayName,
+    password,
+  });
+}
+
+export async function loginLocalAccount(
+  username: string,
+  password: string
+): Promise<LocalAccountSummary> {
+  return invoke<LocalAccountSummary>("login_local_account", { username, password });
+}
+
+export async function logoutLocalAccount(): Promise<void> {
+  return invoke<void>("logout_local_account");
+}
+
+export async function listContacts(): Promise<ContactRecord[]> {
+  return invoke<ContactRecord[]>("list_contacts");
+}
+
+export async function respondFriendRequest(
+  peerId: string,
+  accept: boolean
+): Promise<void> {
+  return invoke<void>("respond_friend_request", { peerId, accept });
 }
 
 export async function fetchUiPreferences(): Promise<UiPreferences> {

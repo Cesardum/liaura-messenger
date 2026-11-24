@@ -204,297 +204,68 @@ pub fn start_discovery_engine(
 
         loop {
             tokio::select! {
-                    Some(cmd) = cmd_rx.recv() => {
-                        match cmd {
-                            DiscoveryCommand::Dial(addr) => {
-                                if let Err(e) = swarm.dial(addr.clone()) {
-                                    eprintln!("[LIAURA-P2P] Falha ao discar para {addr}: {e}");
-                                }
+                Some(cmd) = cmd_rx.recv() => {
+                    match cmd {
+                        DiscoveryCommand::Dial(addr) => {
+                            if let Err(e) = swarm.dial(addr.clone()) {
+                                eprintln!("[LIAURA-P2P] Falha ao discar para {addr}: {e}");
                             }
-                            DiscoveryCommand::SendMessage { target_peer_id, envelope, reply_tx } => {
-                                let msg_id = envelope.message_id.clone();
-                                let req_id = swarm.behaviour_mut().messaging.send_request(&target_peer_id, envelope);
-                                pending_acks.insert(req_id, (msg_id, reply_tx));
-                            }
-                            DiscoveryCommand::Shutdown => {
-                                println!("[LIAURA-P2P] Encerrando Swarm da conta atual...");
-                                break;
-                            }
-                            DiscoveryCommand::BroadcastProfile(prof) => {
-                                if let Ok(map) = peers_ref.read() {
-                                    for pid_str in map.keys() {
-                                        if let Ok(target_pid) = pid_str.parse::<PeerId>() {
-                                            let env = WireEnvelope {
-                                                message_id: uuid::Uuid::new_v4().to_string(),
-                                                sender_peer_id: peer_id_str.clone(),
-                                                recipient_peer_id: pid_str.clone(),
-                                                timestamp_ms: now_ms(),
-                                                payload: "profile".to_string(),
-                                                kind: "profile".to_string(),
-                                                profile_name: Some(prof.display_name.clone()),
-                                                profile_message: Some(prof.personal_message.clone()),
-                                                profile_status: Some(prof.status.clone()),
-                                                profile_avatar: prof.avatar_data_url.clone(),
-                                            };
-                                            let _ = swarm.behaviour_mut().messaging.send_request(&target_pid, env);
-                                        }
+                        }
+                        DiscoveryCommand::SendMessage { target_peer_id, envelope, reply_tx } => {
+                            let msg_id = envelope.message_id.clone();
+                            let req_id = swarm.behaviour_mut().messaging.send_request(&target_peer_id, envelope);
+                            pending_acks.insert(req_id, (msg_id, reply_tx));
+                        }
+                        DiscoveryCommand::Shutdown => {
+                            println!("[LIAURA-P2P] Encerrando Swarm da conta atual...");
+                            break;
+                        }
+                        DiscoveryCommand::BroadcastProfile(prof) => {
+                            if let Ok(map) = peers_ref.read() {
+                                for pid_str in map.keys() {
+                                    if let Ok(target_pid) = pid_str.parse::<PeerId>() {
+                                        let env = WireEnvelope {
+                                            message_id: uuid::Uuid::new_v4().to_string(),
+                                            sender_peer_id: peer_id_str.clone(),
+                                            recipient_peer_id: pid_str.clone(),
+                                            timestamp_ms: now_ms(),
+                                            payload: "profile".to_string(),
+                                            kind: "profile".to_string(),
+                                            profile_name: Some(prof.display_name.clone()),
+                                            profile_message: Some(prof.personal_message.clone()),
+                                            profile_status: Some(prof.status.clone()),
+                                            profile_avatar: prof.avatar_data_url.clone(),
+                                        };
+                                        let _ = swarm.behaviour_mut().messaging.send_request(&target_pid, env);
                                     }
                                 }
                             }
                         }
                     }
-                    event = swarm.select_next_some() => {
-                        match event {
-                            SwarmEvent::NewListenAddr { address, .. } => {
-                                println!("[LIAURA-P2P] Escutando em {address}");
-                                if let Ok(mut guard) = info_ref.write() {
-                                    let addr_str = address.to_string();
-                                    if !guard.listening_addresses.contains(&addr_str) {
-                                        guard.listening_addresses.push(addr_str);
-                                    }
-                                    if guard.listening_port.is_none() {
-                                        guard.listening_port = extract_tcp_port(&address);
-                                    }
-                                    guard.status = "Ativo (LAN)".to_string();
+                }
+                event = swarm.select_next_some() => {
+                    match event {
+                        SwarmEvent::NewListenAddr { address, .. } => {
+                            println!("[LIAURA-P2P] Escutando em {address}");
+                            if let Ok(mut guard) = info_ref.write() {
+                                let addr_str = address.to_string();
+                                if !guard.listening_addresses.contains(&addr_str) {
+                                    guard.listening_addresses.push(addr_str);
                                 }
-                            }
-                            SwarmEvent::Behaviour(LiAuraDiscoveryBehaviourEvent::Mdns(mdns::Event::Discovered(list))) => {
-                                for (peer_id, multiaddr) in list {
-                                    let pid = peer_id.to_string();
-                                    if pid == peer_id_str {
-                                        continue;
-                                    }
-                                    swarm.add_peer_address(peer_id, multiaddr.clone());
-                                    println!("[LIAURA-MDNS] Descoberto par {pid} em {multiaddr}");
-                                    let updated = if let Ok(mut map) = peers_ref.write() {
-                                        let entry = map.entry(pid.clone()).or_insert_with(|| DiscoveredPeer {
-                                            peer_id: pid.clone(),
-                                            short_peer_id: format_short_peer_id(&pid),
-                                            display_name: None,
-                                            personal_message: None,
-                                            status: None,
-                                            avatar_data_url: None,
-                                            addresses: Vec::new(),
-                                            source: "mDNS".to_string(),
-                                            last_seen_epoch: now_epoch(),
-                                        });
-                                        let addr_str = multiaddr.to_string();
-                                        if !entry.addresses.contains(&addr_str) {
-                                            entry.addresses.push(addr_str);
-                                        }
-                                        entry.last_seen_epoch = now_epoch();
-                                        Some(entry.clone())
-                                    } else {
-                                        None
-                                    };
-                                    if let (Some(app_handle), Some(peer_data)) = (&app, updated) {
-                                        let _ = app_handle.emit("lan://peer-discovered", peer_data);
-                                    }
+                                if guard.listening_port.is_none() {
+                                    guard.listening_port = extract_tcp_port(&address);
                                 }
+                                guard.status = "Ativo (LAN)".to_string();
                             }
-                            SwarmEvent::Behaviour(LiAuraDiscoveryBehaviourEvent::Mdns(mdns::Event::Expired(list))) => {
-                                for (peer_id, _multiaddr) in list {
-                                    let pid = peer_id.to_string();
-                                    let removed = if let Ok(mut map) = peers_ref.write() {
-                                        map.remove(&pid).is_some()
-                                    } else {
-                                        false
-                                    };
-                                    if removed {
-                                        println!("[LIAURA-MDNS] Par expirado: {pid}");
-                                        if let Some(app_handle) = &app {
-                                            let _ = app_handle.emit("lan://peer-expired", pid);
-                                        }
-                                    }
-                                }
-                            }
-                            SwarmEvent::Behaviour(LiAuraDiscoveryBehaviourEvent::Messaging(
-                                request_response::Event::Message { peer, message, .. }
-                            )) => {
-                                match message {
-                                    request_response::Message::Request { request, channel, .. } => {
-                                        if storage::is_peer_blocked(&db_path_loop, &peer.to_string()) {
-                                            let ack = WireAck {
-                                                message_id: request.message_id,
-                                                accepted: false,
-                                                received_at_ms: now_ms(),
-                                                reason: Some("Bloqueado".to_string()),
-                                            };
-                                            let _ = swarm.behaviour_mut().messaging.send_response(channel, ack);
-                                            continue;
-                                        }
-                                        let ack = match validate_incoming_envelope(&peer, &request) {
-                                            Ok(()) => {
-                                                if request.kind == "profile" {
-                                                    let pid = peer.to_string();
-                                                    if let Ok(mut map) = peers_ref.write() {
-                                                        if let Some(entry) = map.get_mut(&pid) {
-                                                            entry.display_name = request.profile_name.clone();
-                                                            entry.personal_message = request.profile_message.clone();
-                                                            entry.status = request.profile_status.clone();
-                                                            if request.profile_avatar.is_some() {
-                                                                entry.avatar_data_url = request.profile_avatar.clone();
-                                                            }
-                                                        }
-                                                    }
-                                                    if let Some(name) = &request.profile_name {
-                                                        let _ = storage::update_contact_presence(
-                                                            &db_path_loop,
-                                                            &pid,
-                                                            name,
-                                                            request.profile_message.as_deref().unwrap_or(""),
-                                                            now_ms(),
-                                                        );
-                                                    }
-                                                    if let Some(app_handle) = &app {
-                                                        let _ = app_handle.emit("peer-profile-updated", pid);
-                                                    }
-                                                } else if request.kind == "friend_request" {
-                                                    let pid = peer.to_string();
-                                                    let c = crate::storage::ContactRecord {
-                                                        peer_id: pid.clone(),
-                                                        display_name: request
-                                                            .profile_name
-                                                            .clone()
-                                                            .unwrap_or_else(|| format_short_peer_id(&pid)),
-                                                        personal_message: request
-                                                            .profile_message
-                                                            .clone()
-                                                            .unwrap_or_default(),
-                                                        avatar_data_url: request.profile_avatar.clone(),
-                                                        group_name: "Geral".to_string(),
-                                                        relationship_status: "pending_incoming".to_string(),
-                                                        fingerprint_verified: false,
-                                                        last_seen_ms: now_ms(),
-                                                    };
-                                                    let _ = storage::upsert_contact(&db_path_loop, &c);
-                                                    if let Some(app_handle) = &app {
-                                                        let _ = app_handle.emit("contacts://updated", pid);
-                                                    }
-                                                } else if request.kind == "friend_accept" {
-                                                    let pid = peer.to_string();
-                                                    let _ = storage::update_relationship_status(
-                                                        &db_path_loop,
-                                                        &pid,
-                                                        "accepted",
-                                                    );
-                                                    if let Some(app_handle) = &app {
-                                                        let _ = app_handle.emit("contacts://updated", pid);
-                                                    }
-                                                } else {
-                                                    let pid = peer.to_string();
-                                                    let stored = StoredMessage {
-                                                        message_id: request.message_id.clone(),
-                                                        peer_id: pid.clone(),
-                                                        direction: "in".to_string(),
-                                                        content: request.payload.clone(),
-                                                        timestamp_ms: request.timestamp_ms,
-                                                        delivered: true,
-                                                        read_at_ms: None,
-                                                    };
-                                                    let _ = storage::save_p2p_message(&db_path_loop, &stored);
-                                                if let Some(avatar) = &request.profile_avatar {
-                                                    let _ = storage::update_contact_avatar(
-                                                        &db_path_loop,
-                                                        &pid,
-                                                        avatar,
-                                                    );
-                                                    if let Some(app_handle) = &app {
-                                                        let _ = app_handle.emit("contacts://updated", pid.clone());
-                                                    }
-                                                }
-                                                    if let Some(app_handle) = &app {
-                                                        let _ = crate::window_manager::open_or_focus_secondary_window(
-                                                            app_handle,
-                                                            &pid,
-                                                            &format!("LiAura — {}", format_short_peer_id(&pid)),
-                                                        );
-                                                        if request.kind == "nudge" {
-                                                            if let Some(win) = tauri::Manager::get_webview_window(app_handle, &format!("chat-{pid}")) {
-                                                                let _ = win.unminimize();
-                                                                let _ = win.set_focus();
-                                                                if let Ok(pos) = win.outer_position() {
-                                                                    let win_clone = win.clone();
-                                                                    std::thread::spawn(move || {
-                                                                        for dx in [-14, 14, -10, 10, -6, 6, 0] {
-                                                                            let _ = win_clone.set_position(tauri::Position::Physical(
-                                                                                tauri::PhysicalPosition::new(pos.x + dx, pos.y),
-                                                                            ));
-                                                                            std::thread::sleep(std::time::Duration::from_millis(55));
-                                                                        }
-                                                                    });
-                                                                }
-                                                            }
-                                                            let _ = app_handle.emit("p2p://nudge-received", pid);
-                                                        } else {
-                                                            let _ = app_handle.emit("p2p://message-received", stored);
-                                                        }
-                                                    }
-                                                }
-                                                WireAck {
-                                                    message_id: request.message_id,
-                                                    accepted: true,
-                                                    received_at_ms: now_ms(),
-                                                    reason: None,
-                                                }
-                                            }
-                                            Err(reason) => {
-                                                eprintln!("[LIAURA-P2P] Envelope rejeitado de {peer}: {reason}");
-                                                WireAck {
-                                                    message_id: request.message_id,
-                                                    accepted: false,
-                                                    received_at_ms: now_ms(),
-                                                    reason: Some(reason),
-                                                }
-                                            }
-                                        };
-                                        let _ = swarm.behaviour_mut().messaging.send_response(channel, ack);
-                                    }
-                                    request_response::Message::Response { request_id, response } => {
-                                        if response.accepted {
-                                            let _ = storage::mark_p2p_message_delivered(&db_path_loop, &response.message_id);
-                                            if let Some(app_handle) = &app {
-                                                let _ = app_handle.emit("p2p://message-delivered", response.clone());
-                                            }
-                                        }
-                                        if let Some((_, tx)) = pending_acks.remove(&request_id) {
-                                            let _ = tx.send(Ok(response));
-                                        }
-                                    }
-                                }
-                            }
-                            SwarmEvent::Behaviour(LiAuraDiscoveryBehaviourEvent::Messaging(
-                                request_response::Event::OutboundFailure { request_id, error, .. }
-                            )) => {
-                                let err_msg = format!("Falha no envio P2P: {error:?}");
-                                if let Some((msg_id, tx)) = pending_acks.remove(&request_id) {
-                                    if let Some(app_handle) = &app {
-                                        let _ = app_handle.emit("p2p://message-failed", msg_id);
-                                    }
-                                    let _ = tx.send(Err(err_msg));
-                                }
-                            }
-                            SwarmEvent::ConnectionEstablished { peer_id, endpoint, .. } => {
+                        }
+                        SwarmEvent::Behaviour(LiAuraDiscoveryBehaviourEvent::Mdns(mdns::Event::Discovered(list))) => {
+                            for (peer_id, multiaddr) in list {
                                 let pid = peer_id.to_string();
-                                let remote_addr = endpoint.get_remote_address().clone();
-                                swarm.add_peer_address(peer_id, remote_addr.clone());
-                                let addr_str = remote_addr.to_string();
-                                println!("[LIAURA-P2P] Conexão Noise estabelecida com {pid} ({addr_str})");
-                                if let Ok(prof) = storage::get_local_profile(&db_path_loop) {
-                                    let env = WireEnvelope {
-                                        message_id: uuid::Uuid::new_v4().to_string(),
-                                        sender_peer_id: peer_id_str.clone(),
-                                        recipient_peer_id: pid.clone(),
-                                        timestamp_ms: now_ms(),
-                                        payload: "profile".to_string(),
-                                        kind: "profile".to_string(),
-                                        profile_name: Some(prof.display_name),
-                                        profile_message: Some(prof.personal_message),
-                                        profile_status: Some(prof.status),
-            profile_avatar: None,
-                                    };
-                                    let _ = swarm.behaviour_mut().messaging.send_request(&peer_id, env);
+                                if pid == peer_id_str {
+                                    continue;
                                 }
+                                swarm.add_peer_address(peer_id, multiaddr.clone());
+                                println!("[LIAURA-MDNS] Descoberto par {pid} em {multiaddr}");
                                 let updated = if let Ok(mut map) = peers_ref.write() {
                                     let entry = map.entry(pid.clone()).or_insert_with(|| DiscoveredPeer {
                                         peer_id: pid.clone(),
@@ -504,9 +275,10 @@ pub fn start_discovery_engine(
                                         status: None,
                                         avatar_data_url: None,
                                         addresses: Vec::new(),
-                                        source: "Manual".to_string(),
+                                        source: "mDNS".to_string(),
                                         last_seen_epoch: now_epoch(),
                                     });
+                                    let addr_str = multiaddr.to_string();
                                     if !entry.addresses.contains(&addr_str) {
                                         entry.addresses.push(addr_str);
                                     }
@@ -519,10 +291,241 @@ pub fn start_discovery_engine(
                                     let _ = app_handle.emit("lan://peer-discovered", peer_data);
                                 }
                             }
-                            _ => {}
                         }
+                        SwarmEvent::Behaviour(LiAuraDiscoveryBehaviourEvent::Mdns(mdns::Event::Expired(list))) => {
+                            for (peer_id, _multiaddr) in list {
+                                let pid = peer_id.to_string();
+                                let removed = if let Ok(mut map) = peers_ref.write() {
+                                    map.remove(&pid).is_some()
+                                } else {
+                                    false
+                                };
+                                if removed {
+                                    println!("[LIAURA-MDNS] Par expirado: {pid}");
+                                    if let Some(app_handle) = &app {
+                                        let _ = app_handle.emit("lan://peer-expired", pid);
+                                    }
+                                }
+                            }
+                        }
+                        SwarmEvent::Behaviour(LiAuraDiscoveryBehaviourEvent::Messaging(
+                            request_response::Event::Message { peer, message, .. }
+                        )) => {
+                            match message {
+                                request_response::Message::Request { request, channel, .. } => {
+                                    if storage::is_peer_blocked(&db_path_loop, &peer.to_string()) {
+                                        let ack = WireAck {
+                                            message_id: request.message_id,
+                                            accepted: false,
+                                            received_at_ms: now_ms(),
+                                            reason: Some("Bloqueado".to_string()),
+                                        };
+                                        let _ = swarm.behaviour_mut().messaging.send_response(channel, ack);
+                                        continue;
+                                    }
+                                    let ack = match validate_incoming_envelope(&peer, &request) {
+                                        Ok(()) => {
+                                            if request.kind == "profile" {
+                                                let pid = peer.to_string();
+                                                if let Ok(mut map) = peers_ref.write() {
+                                                    if let Some(entry) = map.get_mut(&pid) {
+                                                        entry.display_name = request.profile_name.clone();
+                                                        entry.personal_message = request.profile_message.clone();
+                                                        entry.status = request.profile_status.clone();
+                                                        if request.profile_avatar.is_some() {
+                                                            entry.avatar_data_url = request.profile_avatar.clone();
+                                                        }
+                                                    }
+                                                }
+                                                if let Some(name) = &request.profile_name {
+                                                    let _ = storage::update_contact_presence(
+                                                        &db_path_loop,
+                                                        &pid,
+                                                        name,
+                                                        request.profile_message.as_deref().unwrap_or(""),
+                                                        now_ms(),
+                                                    );
+                                                }
+                                                if let Some(avatar) = &request.profile_avatar {
+                                                    let _ = storage::update_contact_avatar(&db_path_loop, &pid, avatar);
+                                                }
+                                                if let Some(app_handle) = &app {
+                                                    let _ = app_handle.emit("peer-profile-updated", pid);
+                                                }
+                                            } else if request.kind == "friend_request" {
+                                                let pid = peer.to_string();
+                                                let c = crate::storage::ContactRecord {
+                                                    peer_id: pid.clone(),
+                                                    display_name: request
+                                                        .profile_name
+                                                        .clone()
+                                                        .unwrap_or_else(|| format_short_peer_id(&pid)),
+                                                    personal_message: request
+                                                        .profile_message
+                                                        .clone()
+                                                        .unwrap_or_default(),
+                                                    avatar_data_url: request.profile_avatar.clone(),
+                                                    group_name: "Geral".to_string(),
+                                                    relationship_status: "pending_incoming".to_string(),
+                                                    fingerprint_verified: false,
+                                                    last_seen_ms: now_ms(),
+                                                };
+                                                let _ = storage::upsert_contact(&db_path_loop, &c);
+                                                if let Some(app_handle) = &app {
+                                                    let _ = app_handle.emit("contacts://updated", pid);
+                                                }
+                                            } else if request.kind == "friend_accept" {
+                                                let pid = peer.to_string();
+                                                let _ = storage::update_relationship_status(
+                                                    &db_path_loop,
+                                                    &pid,
+                                                    "accepted",
+                                                );
+                                                if let Some(app_handle) = &app {
+                                                    let _ = app_handle.emit("contacts://updated", pid);
+                                                }
+                                            } else {
+                                                let pid = peer.to_string();
+                                                let stored = StoredMessage {
+                                                    message_id: request.message_id.clone(),
+                                                    peer_id: pid.clone(),
+                                                    direction: "in".to_string(),
+                                                    content: request.payload.clone(),
+                                                    timestamp_ms: request.timestamp_ms,
+                                                    delivered: true,
+                                                    read_at_ms: None,
+                                                };
+                                                let _ = storage::save_p2p_message(&db_path_loop, &stored);
+                                            if let Some(avatar) = &request.profile_avatar {
+                                                let _ = storage::update_contact_avatar(
+                                                    &db_path_loop,
+                                                    &pid,
+                                                    avatar,
+                                                );
+                                                if let Some(app_handle) = &app {
+                                                    let _ = app_handle.emit("contacts://updated", pid.clone());
+                                                }
+                                            }
+                                                if let Some(app_handle) = &app {
+                                                    let _ = crate::window_manager::open_or_focus_secondary_window(
+                                                        app_handle,
+                                                        &pid,
+                                                        &format!("LiAura — {}", format_short_peer_id(&pid)),
+                                                    );
+                                                    if request.kind == "nudge" {
+                                                        if let Some(win) = tauri::Manager::get_webview_window(app_handle, &format!("chat-{pid}")) {
+                                                            let _ = win.unminimize();
+                                                            let _ = win.set_focus();
+                                                            if let Ok(pos) = win.outer_position() {
+                                                                let win_clone = win.clone();
+                                                                std::thread::spawn(move || {
+                                                                    for dx in [-14, 14, -10, 10, -6, 6, 0] {
+                                                                        let _ = win_clone.set_position(tauri::Position::Physical(
+                                                                            tauri::PhysicalPosition::new(pos.x + dx, pos.y),
+                                                                        ));
+                                                                        std::thread::sleep(std::time::Duration::from_millis(55));
+                                                                    }
+                                                                });
+                                                            }
+                                                        }
+                                                        let _ = app_handle.emit("p2p://nudge-received", pid);
+                                                    } else {
+                                                        let _ = app_handle.emit("p2p://message-received", stored);
+                                                    }
+                                                }
+                                            }
+                                            WireAck {
+                                                message_id: request.message_id,
+                                                accepted: true,
+                                                received_at_ms: now_ms(),
+                                                reason: None,
+                                            }
+                                        }
+                                        Err(reason) => {
+                                            eprintln!("[LIAURA-P2P] Envelope rejeitado de {peer}: {reason}");
+                                            WireAck {
+                                                message_id: request.message_id,
+                                                accepted: false,
+                                                received_at_ms: now_ms(),
+                                                reason: Some(reason),
+                                            }
+                                        }
+                                    };
+                                    let _ = swarm.behaviour_mut().messaging.send_response(channel, ack);
+                                }
+                                request_response::Message::Response { request_id, response } => {
+                                    if response.accepted {
+                                        let _ = storage::mark_p2p_message_delivered(&db_path_loop, &response.message_id);
+                                        if let Some(app_handle) = &app {
+                                            let _ = app_handle.emit("p2p://message-delivered", response.clone());
+                                        }
+                                    }
+                                    if let Some((_, tx)) = pending_acks.remove(&request_id) {
+                                        let _ = tx.send(Ok(response));
+                                    }
+                                }
+                            }
+                        }
+                        SwarmEvent::Behaviour(LiAuraDiscoveryBehaviourEvent::Messaging(
+                            request_response::Event::OutboundFailure { request_id, error, .. }
+                        )) => {
+                            let err_msg = format!("Falha no envio P2P: {error:?}");
+                            if let Some((msg_id, tx)) = pending_acks.remove(&request_id) {
+                                if let Some(app_handle) = &app {
+                                    let _ = app_handle.emit("p2p://message-failed", msg_id);
+                                }
+                                let _ = tx.send(Err(err_msg));
+                            }
+                        }
+                        SwarmEvent::ConnectionEstablished { peer_id, endpoint, .. } => {
+                            let pid = peer_id.to_string();
+                            let remote_addr = endpoint.get_remote_address().clone();
+                            swarm.add_peer_address(peer_id, remote_addr.clone());
+                            let addr_str = remote_addr.to_string();
+                            println!("[LIAURA-P2P] Conexão Noise estabelecida com {pid} ({addr_str})");
+                            if let Ok(prof) = storage::get_local_profile(&db_path_loop) {
+                                let env = WireEnvelope {
+                                    message_id: uuid::Uuid::new_v4().to_string(),
+                                    sender_peer_id: peer_id_str.clone(),
+                                    recipient_peer_id: pid.clone(),
+                                    timestamp_ms: now_ms(),
+                                    payload: "profile".to_string(),
+                                    kind: "profile".to_string(),
+                                    profile_name: Some(prof.display_name),
+                                    profile_message: Some(prof.personal_message),
+                                    profile_status: Some(prof.status),
+                                    profile_avatar: prof.avatar_data_url,
+                                };
+                                let _ = swarm.behaviour_mut().messaging.send_request(&peer_id, env);
+                            }
+                            let updated = if let Ok(mut map) = peers_ref.write() {
+                                let entry = map.entry(pid.clone()).or_insert_with(|| DiscoveredPeer {
+                                    peer_id: pid.clone(),
+                                    short_peer_id: format_short_peer_id(&pid),
+                                    display_name: None,
+                                    personal_message: None,
+                                    status: None,
+                                    avatar_data_url: None,
+                                    addresses: Vec::new(),
+                                    source: "Manual".to_string(),
+                                    last_seen_epoch: now_epoch(),
+                                });
+                                if !entry.addresses.contains(&addr_str) {
+                                    entry.addresses.push(addr_str);
+                                }
+                                entry.last_seen_epoch = now_epoch();
+                                Some(entry.clone())
+                            } else {
+                                None
+                            };
+                            if let (Some(app_handle), Some(peer_data)) = (&app, updated) {
+                                let _ = app_handle.emit("lan://peer-discovered", peer_data);
+                            }
+                        }
+                        _ => {}
                     }
                 }
+            }
         }
     });
 
@@ -628,6 +631,69 @@ mod tests {
         let stored_b = storage::list_p2p_messages(&db_b, &info_a.peer_id).unwrap();
         assert_eq!(stored_b.len(), 1);
         assert_eq!(stored_b[0].content, "Olá Nó B via Noise!");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn e2e_syncs_avatar_into_contacts_on_connection() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("liaura_avatar_e2e_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let db_a = temp_dir.join("node_a").join("node_a.db");
+        let db_b = temp_dir.join("node_b").join("node_b.db");
+
+        let state_a = start_discovery_engine(None, db_a.clone()).expect("Nó A deve iniciar");
+        let state_b = start_discovery_engine(None, db_b.clone()).expect("Nó B deve iniciar");
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+
+        let info_b = state_b.local_info.read().unwrap().clone();
+        let avatar_b = "data:image/jpeg;base64,/9j/4AAQSkZJRg==".to_string();
+        storage::update_local_profile(
+            &db_b,
+            &storage::LocalProfile {
+                display_name: "LIA".to_string(),
+                personal_message: "Online".to_string(),
+                status: "online".to_string(),
+                avatar_data_url: Some(avatar_b.clone()),
+                email: None,
+                email_verified: false,
+                updated_at_ms: now_ms(),
+            },
+        )
+        .unwrap();
+
+        storage::upsert_contact(
+            &db_a,
+            &storage::ContactRecord {
+                peer_id: info_b.peer_id.clone(),
+                display_name: "LIA".to_string(),
+                personal_message: String::new(),
+                avatar_data_url: None,
+                group_name: "Geral".to_string(),
+                relationship_status: "accepted".to_string(),
+                fingerprint_verified: false,
+                last_seen_ms: 0,
+            },
+        )
+        .unwrap();
+
+        let port_b = info_b.listening_port.expect("Porta B ativa");
+        let addr_b: Multiaddr = format!("/ip4/127.0.0.1/tcp/{port_b}").parse().unwrap();
+        state_a
+            .cmd_tx
+            .send(DiscoveryCommand::Dial(addr_b))
+            .await
+            .unwrap();
+
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+        let contacts_a = storage::list_contacts(&db_a).unwrap();
+        let found = contacts_a
+            .iter()
+            .find(|c| c.peer_id == info_b.peer_id)
+            .expect("Contato B deve existir em A");
+        assert_eq!(found.avatar_data_url.as_deref(), Some(avatar_b.as_str()));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

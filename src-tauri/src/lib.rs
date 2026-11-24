@@ -389,6 +389,15 @@ fn get_group_messages(
     storage::list_group_messages(&state.db_path, group_id.trim())
 }
 
+#[tauri::command]
+fn search_messages(
+    state: State<'_, DiscoveryState>,
+    query: String,
+    peer_id: Option<String>,
+) -> Result<Vec<StoredMessage>, String> {
+    storage::search_p2p_messages(&state.db_path, &query, peer_id.as_deref())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -441,7 +450,8 @@ pub fn run() {
             list_chat_groups,
             add_group_member,
             send_group_message,
-            get_group_messages
+            get_group_messages,
+            search_messages
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

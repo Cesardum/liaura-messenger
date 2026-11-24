@@ -339,7 +339,7 @@ pub fn start_discovery_engine(
                                                             .profile_message
                                                             .clone()
                                                             .unwrap_or_default(),
-                                                        avatar_data_url: None,
+                                                        avatar_data_url: request.profile_avatar.clone(),
                                                         group_name: "Geral".to_string(),
                                                         relationship_status: "pending_incoming".to_string(),
                                                         fingerprint_verified: false,

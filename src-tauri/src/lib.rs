@@ -394,7 +394,7 @@ async fn send_friend_request(
         profile_name: prof.as_ref().map(|p| p.display_name.clone()),
         profile_message: prof.as_ref().map(|p| p.personal_message.clone()),
         profile_status: prof.as_ref().map(|p| p.status.clone()),
-        profile_avatar: None,
+        profile_avatar: prof.and_then(|p| p.avatar_data_url),
     };
     let (tx, _rx) = oneshot::channel();
     let _ = state

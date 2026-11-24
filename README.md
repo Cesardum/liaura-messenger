@@ -23,4 +23,4 @@ Comunicador desktop moderno inspirado na experiência clássica do MSN Messenger
 
 - **Coordenação:** Aura
 - **Execução Técnica:** Gemini / Antigravity
-- **Status Atual:** Missão 020 concluída (aguardando auditoria GO/NO-GO da Aura para iniciar Missão 021).
+- **Status Atual:** Missão 022 concluída (aguardando auditoria GO/NO-GO da Aura para iniciar Missão 023).

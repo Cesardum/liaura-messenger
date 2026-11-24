@@ -13,7 +13,7 @@ use discovery::{DiscoveredPeer, DiscoveryCommand, DiscoveryState, LocalNodeInfo}
 use libp2p::PeerId;
 use p2p::{now_ms, WireAck, WireEnvelope, MAX_PAYLOAD_BYTES};
 use serde::Serialize;
-use storage::{ContactRecord, LocalProfile, StoredMessage, UiPreferences};
+use storage::{ChatGroup, ContactRecord, GroupMessage, LocalProfile, StoredMessage, UiPreferences};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -295,6 +295,100 @@ fn update_contact_group(
     storage::update_contact_group(&state.db_path, peer_id.trim(), &group_name)
 }
 
+#[tauri::command]
+fn create_chat_group(
+    state: State<'_, DiscoveryState>,
+    title: String,
+    member_peer_ids: Vec<String>,
+) -> Result<ChatGroup, String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return Err("Título do grupo não pode ser vazio.".to_string());
+    }
+    let local_peer_id = state
+        .local_info
+        .read()
+        .map(|g| g.peer_id.clone())
+        .map_err(|_| "Falha ao ler PeerId local".to_string())?;
+    let now = now_ms();
+    let group = ChatGroup {
+        group_id: Uuid::new_v4().to_string(),
+        title: trimmed.to_string(),
+        created_by_peer_id: local_peer_id.clone(),
+        created_at_ms: now,
+    };
+    storage::create_chat_group(&state.db_path, &group)?;
+    storage::add_group_member(
+        &state.db_path,
+        &group.group_id,
+        &local_peer_id,
+        "admin",
+        now,
+    )?;
+    for pid in member_peer_ids {
+        let _ =
+            storage::add_group_member(&state.db_path, &group.group_id, pid.trim(), "member", now);
+    }
+    Ok(group)
+}
+
+#[tauri::command]
+fn list_chat_groups(state: State<'_, DiscoveryState>) -> Result<Vec<ChatGroup>, String> {
+    storage::list_chat_groups(&state.db_path)
+}
+
+#[tauri::command]
+fn add_group_member(
+    state: State<'_, DiscoveryState>,
+    group_id: String,
+    peer_id: String,
+) -> Result<(), String> {
+    storage::add_group_member(
+        &state.db_path,
+        group_id.trim(),
+        peer_id.trim(),
+        "member",
+        now_ms(),
+    )
+}
+
+#[tauri::command]
+fn send_group_message(
+    state: State<'_, DiscoveryState>,
+    group_id: String,
+    content: String,
+) -> Result<GroupMessage, String> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_PAYLOAD_BYTES {
+        return Err("Mensagem de grupo vazia ou acima do limite.".to_string());
+    }
+    let local_peer_id = state
+        .local_info
+        .read()
+        .map(|g| g.peer_id.clone())
+        .map_err(|_| "Falha ao ler PeerId local".to_string())?;
+    let profile = storage::get_local_profile(&state.db_path)?;
+    let msg = GroupMessage {
+        message_id: Uuid::new_v4().to_string(),
+        group_id: group_id.trim().to_string(),
+        sender_peer_id: local_peer_id,
+        sender_name: profile.display_name,
+        content: trimmed.to_string(),
+        timestamp_ms: now_ms(),
+        delivery_status: "sent".to_string(),
+    };
+    storage::save_group_message(&state.db_path, &msg)?;
+    Ok(msg)
+}
+
+#[tauri::command]
+fn get_group_messages(
+    state: State<'_, DiscoveryState>,
+    group_id: String,
+) -> Result<Vec<GroupMessage>, String> {
+    storage::list_group_messages(&state.db_path, group_id.trim())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -342,7 +436,12 @@ pub fn run() {
             respond_friend_request,
             block_contact,
             unblock_contact,
-            update_contact_group
+            update_contact_group,
+            create_chat_group,
+            list_chat_groups,
+            add_group_member,
+            send_group_message,
+            get_group_messages
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

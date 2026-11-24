@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const MAX_PAYLOAD_BYTES: usize = 16 * 1024;
+pub const MAX_PAYLOAD_BYTES: usize = 512 * 1024;
 pub const LIAURA_MSG_PROTOCOL: &str = "/liaura/msg/1.0.0";
 pub const NUDGE_COOLDOWN_MS: u64 = 15_000;
 

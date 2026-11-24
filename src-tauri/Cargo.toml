@@ -1,6 +1,6 @@
 [package]
 name = "liaura-messenger"
-version = "0.1.0"
+version = "1.0.0"
 description = "LiAura Messenger — Comunicador desktop moderno"
 authors = ["LiAura"]
 edition = "2021"

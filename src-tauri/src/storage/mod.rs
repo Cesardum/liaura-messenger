@@ -64,6 +64,20 @@ pub struct GroupMessage {
     pub delivery_status: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct FileTransferRecord {
+    pub transfer_id: String,
+    pub peer_id: String,
+    pub direction: String,
+    pub file_name: String,
+    pub local_path: String,
+    pub file_size_bytes: u64,
+    pub bytes_transferred: u64,
+    pub sha256_hex: String,
+    pub status: String,
+    pub updated_at_ms: u64,
+}
+
 impl Default for UiPreferences {
     fn default() -> Self {
         Self {
@@ -145,6 +159,18 @@ pub fn init_database(db_path: &Path) -> Result<String, String> {
             content TEXT NOT NULL,
             timestamp_ms INTEGER NOT NULL,
             delivery_status TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS file_transfers (
+            transfer_id TEXT PRIMARY KEY,
+            peer_id TEXT NOT NULL,
+            direction TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            local_path TEXT NOT NULL,
+            file_size_bytes INTEGER NOT NULL,
+            bytes_transferred INTEGER NOT NULL,
+            sha256_hex TEXT NOT NULL,
+            status TEXT NOT NULL,
+            updated_at_ms INTEGER NOT NULL
         );",
     )
     .map_err(|e| format!("Falha ao criar tabelas SQLite: {e}"))?;
@@ -697,6 +723,70 @@ pub fn list_group_messages(db_path: &Path, group_id: &str) -> Result<Vec<GroupMe
     let mut out = Vec::new();
     for r in rows {
         out.push(r.map_err(|e| format!("Erro ao ler mensagem de grupo: {e}"))?);
+    }
+    Ok(out)
+}
+
+pub fn upsert_file_transfer(db_path: &Path, rec: &FileTransferRecord) -> Result<(), String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "INSERT INTO file_transfers (transfer_id, peer_id, direction, file_name, local_path, file_size_bytes, bytes_transferred, sha256_hex, status, updated_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ON CONFLICT(transfer_id) DO UPDATE SET
+            local_path = excluded.local_path,
+            bytes_transferred = excluded.bytes_transferred,
+            status = excluded.status,
+            updated_at_ms = excluded.updated_at_ms",
+        params![
+            rec.transfer_id,
+            rec.peer_id,
+            rec.direction,
+            rec.file_name,
+            rec.local_path,
+            rec.file_size_bytes as i64,
+            rec.bytes_transferred as i64,
+            rec.sha256_hex,
+            rec.status,
+            rec.updated_at_ms as i64
+        ],
+    )
+    .map_err(|e| format!("Falha ao salvar file_transfer: {e}"))?;
+    Ok(())
+}
+
+pub fn list_file_transfers(
+    db_path: &Path,
+    peer_id: &str,
+) -> Result<Vec<FileTransferRecord>, String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT transfer_id, peer_id, direction, file_name, local_path, file_size_bytes, bytes_transferred, sha256_hex, status, updated_at_ms
+             FROM file_transfers WHERE peer_id = ?1 ORDER BY updated_at_ms DESC",
+        )
+        .map_err(|e| format!("Falha ao preparar consulta file_transfers: {e}"))?;
+    let rows = stmt
+        .query_map(params![peer_id], |row| {
+            let sz: i64 = row.get(5)?;
+            let bt: i64 = row.get(6)?;
+            let ts: i64 = row.get(9)?;
+            Ok(FileTransferRecord {
+                transfer_id: row.get(0)?,
+                peer_id: row.get(1)?,
+                direction: row.get(2)?,
+                file_name: row.get(3)?,
+                local_path: row.get(4)?,
+                file_size_bytes: sz.max(0) as u64,
+                bytes_transferred: bt.max(0) as u64,
+                sha256_hex: row.get(7)?,
+                status: row.get(8)?,
+                updated_at_ms: ts.max(0) as u64,
+            })
+        })
+        .map_err(|e| format!("Falha ao listar file_transfers: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("Erro ao ler file_transfer: {e}"))?);
     }
     Ok(out)
 }

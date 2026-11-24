@@ -1,9 +1,28 @@
 use libp2p::PeerId;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MAX_PAYLOAD_BYTES: usize = 16 * 1024;
 pub const LIAURA_MSG_PROTOCOL: &str = "/liaura/msg/1.0.0";
+pub const NUDGE_COOLDOWN_MS: u64 = 15_000;
+
+#[derive(Debug, Default)]
+pub struct NudgeRateLimiter {
+    last_sent_ms: HashMap<String, u64>,
+}
+
+impl NudgeRateLimiter {
+    pub fn check_and_record(&mut self, peer_id: &str, now: u64) -> Result<(), String> {
+        if let Some(&prev) = self.last_sent_ms.get(peer_id) {
+            if now.saturating_sub(prev) < NUDGE_COOLDOWN_MS {
+                return Err("Aguarde 15 segundos antes de chamar a atenção novamente.".to_string());
+            }
+        }
+        self.last_sent_ms.insert(peer_id.to_string(), now);
+        Ok(())
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WireEnvelope {
@@ -96,5 +115,13 @@ mod tests {
             payload: "   ".to_string(),
         };
         assert!(validate_incoming_envelope(&peer_id, &env).is_err());
+    }
+
+    #[test]
+    fn enforces_nudge_15s_cooldown() {
+        let mut limiter = NudgeRateLimiter::default();
+        assert!(limiter.check_and_record("peer-1", 100_000).is_ok());
+        assert!(limiter.check_and_record("peer-1", 105_000).is_err());
+        assert!(limiter.check_and_record("peer-1", 116_000).is_ok());
     }
 }

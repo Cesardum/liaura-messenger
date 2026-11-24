@@ -30,6 +30,22 @@ export interface DiscoveredPeer {
   last_seen_epoch: number;
 }
 
+export interface StoredMessage {
+  message_id: string;
+  peer_id: string;
+  direction: "in" | "out";
+  content: string;
+  timestamp_ms: number;
+  delivered: boolean;
+}
+
+export interface WireAck {
+  message_id: string;
+  accepted: boolean;
+  received_at_ms: number;
+  reason: string | null;
+}
+
 export function getWindowParam(search: string): string | null {
   const params = new URLSearchParams(search);
   return params.get("window");
@@ -87,6 +103,33 @@ export async function subscribePeerExpired(
   callback: (peerId: string) => void
 ): Promise<UnlistenFn> {
   return listen<string>("lan://peer-expired", (event) => {
+    callback(event.payload);
+  });
+}
+
+export async function sendP2pMessage(
+  targetPeerId: string,
+  content: string
+): Promise<WireAck> {
+  return invoke<WireAck>("send_p2p_message", { targetPeerId, content });
+}
+
+export async function fetchP2pMessages(peerId: string): Promise<StoredMessage[]> {
+  return invoke<StoredMessage[]>("get_p2p_messages", { peerId });
+}
+
+export async function subscribeMessageReceived(
+  callback: (msg: StoredMessage) => void
+): Promise<UnlistenFn> {
+  return listen<StoredMessage>("p2p://message-received", (event) => {
+    callback(event.payload);
+  });
+}
+
+export async function subscribeMessageDelivered(
+  callback: (ack: WireAck) => void
+): Promise<UnlistenFn> {
+  return listen<WireAck>("p2p://message-delivered", (event) => {
     callback(event.payload);
   });
 }

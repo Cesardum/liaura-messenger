@@ -1,14 +1,14 @@
 # Progresso do Projeto — LiAura Messenger
 
 **Última atualização:** 2026-11-24  
-**Missão atual:** 003 — Descoberta automática de computadores na rede local  
-**Status:** Concluída pelo executor — aguardando auditoria da Aura (`GO` para Missão 004)
+**Missão atual:** 004 — Comunicação P2P criptografada sem internet  
+**Status:** Concluída pelo executor — aguardando auditoria da Aura (`GO` para Missão 005)
 
 ## Resumo por Fase
 
 | Fase | Missões | Status |
 | :--- | :--- | :--- |
-| Fase 1 — Fundação e viabilidade | 001 a 004 | 001–002 aprovadas (`GO`); 003 concluída (aguardando `GO`); 004 pendente |
+| Fase 1 — Fundação e viabilidade | 001 a 004 | 001–003 aprovadas (`GO`); 004 concluída (aguardando `GO`) |
 | Fase 2 — Identidade visual | 005 a 008 | Pendente |
 | Fase 3 — Comunicação e contatos | 009 a 014 | Pendente |
 | Fase 4 — Arquivos e experiência MSN | 015 a 019 | Pendente |
@@ -21,4 +21,5 @@
 
 - **001** — [MISSAO-001.md](missoes/MISSAO-001.md) — Aprovada (`GO`)
 - **002** — [MISSAO-002.md](missoes/MISSAO-002.md) — Aprovada (`GO`)
-- **003** — [MISSAO-003.md](missoes/MISSAO-003.md) — Concluída em 2026-11-24 (Aguardando auditoria Aura)
+- **003** — [MISSAO-003.md](missoes/MISSAO-003.md) — Aprovada (`GO`)
+- **004** — [MISSAO-004.md](missoes/MISSAO-004.md) — Concluída em 2026-11-24 (Aguardando auditoria Aura)

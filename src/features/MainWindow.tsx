@@ -135,7 +135,18 @@ export function MainWindow() {
                     {peer.addresses[0] ?? "Endereço pendente"}
                   </div>
                 </div>
-                <span className="window-pill">{peer.source}</span>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() =>
+                    void openSecondaryWindow(
+                      peer.peer_id.slice(0, 32),
+                      `LiAura — ${peer.short_peer_id}`
+                    )
+                  }
+                >
+                  Conversar
+                </button>
               </li>
             ))}
           </ul>

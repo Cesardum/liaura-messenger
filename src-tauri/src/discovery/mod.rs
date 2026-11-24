@@ -1,19 +1,23 @@
 #![allow(unreachable_code)]
+use crate::p2p::{now_ms, validate_incoming_envelope, WireAck, WireEnvelope, LIAURA_MSG_PROTOCOL};
+use crate::storage::{self, StoredMessage};
 use futures::StreamExt;
 use libp2p::{
     identity, mdns, noise,
+    request_response::{self, OutboundRequestId, ProtocolSupport},
     swarm::{NetworkBehaviour, SwarmEvent},
-    tcp, yamux, Multiaddr, PeerId,
+    tcp, yamux, Multiaddr, PeerId, StreamProtocol,
 };
 use serde::Serialize;
 use std::{
     collections::HashMap,
     net::SocketAddr,
+    path::PathBuf,
     sync::{Arc, RwLock},
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DiscoveredPeer {
@@ -36,6 +40,11 @@ pub struct LocalNodeInfo {
 #[derive(Debug)]
 pub enum DiscoveryCommand {
     Dial(Multiaddr),
+    SendMessage {
+        target_peer_id: PeerId,
+        envelope: WireEnvelope,
+        reply_tx: oneshot::Sender<Result<WireAck, String>>,
+    },
 }
 
 #[derive(Clone)]
@@ -43,12 +52,13 @@ pub struct DiscoveryState {
     pub local_info: Arc<RwLock<LocalNodeInfo>>,
     pub peers: Arc<RwLock<HashMap<String, DiscoveredPeer>>>,
     pub cmd_tx: mpsc::Sender<DiscoveryCommand>,
+    pub db_path: PathBuf,
 }
 
-#[allow(unreachable_code)]
 #[derive(NetworkBehaviour)]
 struct LiAuraDiscoveryBehaviour {
     mdns: mdns::tokio::Behaviour,
+    messaging: request_response::json::Behaviour<WireEnvelope, WireAck>,
 }
 
 fn now_epoch() -> u64 {
@@ -95,7 +105,12 @@ fn extract_tcp_port(addr: &Multiaddr) -> Option<u16> {
     })
 }
 
-pub fn start_discovery_engine(app: Option<AppHandle>) -> Result<DiscoveryState, String> {
+pub fn start_discovery_engine(
+    app: Option<AppHandle>,
+    db_path: PathBuf,
+) -> Result<DiscoveryState, String> {
+    let _ = storage::init_database(&db_path)?;
+
     let local_key = identity::Keypair::generate_ed25519();
     let local_peer_id = PeerId::from(local_key.public());
     let peer_id_str = local_peer_id.to_string();
@@ -103,6 +118,14 @@ pub fn start_discovery_engine(app: Option<AppHandle>) -> Result<DiscoveryState, 
 
     let mdns_behaviour = mdns::tokio::Behaviour::new(mdns::Config::default(), local_peer_id)
         .map_err(|e| format!("Falha ao inicializar mDNS: {e}"))?;
+
+    let msg_behaviour = request_response::json::Behaviour::<WireEnvelope, WireAck>::new(
+        [(
+            StreamProtocol::new(LIAURA_MSG_PROTOCOL),
+            ProtocolSupport::Full,
+        )],
+        request_response::Config::default(),
+    );
 
     let mut swarm = libp2p::SwarmBuilder::with_existing_identity(local_key)
         .with_tokio()
@@ -114,8 +137,9 @@ pub fn start_discovery_engine(app: Option<AppHandle>) -> Result<DiscoveryState, 
         .map_err(|e| format!("Falha ao configurar transporte TCP/Noise/Yamux: {e}"))?
         .with_behaviour(|_| LiAuraDiscoveryBehaviour {
             mdns: mdns_behaviour,
+            messaging: msg_behaviour,
         })
-        .map_err(|e| format!("Falha ao configurar comportamento mDNS: {e}"))?
+        .map_err(|e| format!("Falha ao configurar comportamento P2P: {e}"))?
         .build();
 
     let port: u16 = std::env::var("LIAURA_P2P_PORT")
@@ -138,14 +162,20 @@ pub fn start_discovery_engine(app: Option<AppHandle>) -> Result<DiscoveryState, 
         status: "Iniciando".to_string(),
     }));
     let peers: Arc<RwLock<HashMap<String, DiscoveredPeer>>> = Arc::new(RwLock::new(HashMap::new()));
-    let (cmd_tx, mut cmd_rx) = mpsc::channel::<DiscoveryCommand>(32);
+    let (cmd_tx, mut cmd_rx) = mpsc::channel::<DiscoveryCommand>(64);
 
     let info_ref = Arc::clone(&local_info);
     let peers_ref = Arc::clone(&peers);
+    let db_path_loop = db_path.clone();
 
     println!("[LIAURA-P2P] Local PeerId: {peer_id_str}");
 
     tokio::spawn(async move {
+        let mut pending_acks: HashMap<
+            OutboundRequestId,
+            (String, oneshot::Sender<Result<WireAck, String>>),
+        > = HashMap::new();
+
         loop {
             tokio::select! {
                 Some(cmd) = cmd_rx.recv() => {
@@ -154,6 +184,11 @@ pub fn start_discovery_engine(app: Option<AppHandle>) -> Result<DiscoveryState, 
                             if let Err(e) = swarm.dial(addr.clone()) {
                                 eprintln!("[LIAURA-P2P] Falha ao discar para {addr}: {e}");
                             }
+                        }
+                        DiscoveryCommand::SendMessage { target_peer_id, envelope, reply_tx } => {
+                            let msg_id = envelope.message_id.clone();
+                            let req_id = swarm.behaviour_mut().messaging.send_request(&target_peer_id, envelope);
+                            pending_acks.insert(req_id, (msg_id, reply_tx));
                         }
                     }
                 }
@@ -178,6 +213,7 @@ pub fn start_discovery_engine(app: Option<AppHandle>) -> Result<DiscoveryState, 
                                 if pid == peer_id_str {
                                     continue;
                                 }
+                                swarm.add_peer_address(peer_id, multiaddr.clone());
                                 println!("[LIAURA-MDNS] Descoberto par {pid} em {multiaddr}");
                                 let updated = if let Ok(mut map) = peers_ref.write() {
                                     let entry = map.entry(pid.clone()).or_insert_with(|| DiscoveredPeer {
@@ -217,6 +253,68 @@ pub fn start_discovery_engine(app: Option<AppHandle>) -> Result<DiscoveryState, 
                                 }
                             }
                         }
+                        SwarmEvent::Behaviour(LiAuraDiscoveryBehaviourEvent::Messaging(
+                            request_response::Event::Message { peer, message, .. }
+                        )) => {
+                            match message {
+                                request_response::Message::Request { request, channel, .. } => {
+                                    let ack = match validate_incoming_envelope(&peer, &request) {
+                                        Ok(()) => {
+                                            let stored = StoredMessage {
+                                                message_id: request.message_id.clone(),
+                                                peer_id: peer.to_string(),
+                                                direction: "in".to_string(),
+                                                content: request.payload.clone(),
+                                                timestamp_ms: request.timestamp_ms,
+                                                delivered: true,
+                                            };
+                                            let _ = storage::save_p2p_message(&db_path_loop, &stored);
+                                            if let Some(app_handle) = &app {
+                                                let _ = app_handle.emit("p2p://message-received", stored);
+                                            }
+                                            WireAck {
+                                                message_id: request.message_id,
+                                                accepted: true,
+                                                received_at_ms: now_ms(),
+                                                reason: None,
+                                            }
+                                        }
+                                        Err(reason) => {
+                                            eprintln!("[LIAURA-P2P] Envelope rejeitado de {peer}: {reason}");
+                                            WireAck {
+                                                message_id: request.message_id,
+                                                accepted: false,
+                                                received_at_ms: now_ms(),
+                                                reason: Some(reason),
+                                            }
+                                        }
+                                    };
+                                    let _ = swarm.behaviour_mut().messaging.send_response(channel, ack);
+                                }
+                                request_response::Message::Response { request_id, response } => {
+                                    if response.accepted {
+                                        let _ = storage::mark_p2p_message_delivered(&db_path_loop, &response.message_id);
+                                        if let Some(app_handle) = &app {
+                                            let _ = app_handle.emit("p2p://message-delivered", response.clone());
+                                        }
+                                    }
+                                    if let Some((_, tx)) = pending_acks.remove(&request_id) {
+                                        let _ = tx.send(Ok(response));
+                                    }
+                                }
+                            }
+                        }
+                        SwarmEvent::Behaviour(LiAuraDiscoveryBehaviourEvent::Messaging(
+                            request_response::Event::OutboundFailure { request_id, error, .. }
+                        )) => {
+                            let err_msg = format!("Falha no envio P2P: {error:?}");
+                            if let Some((msg_id, tx)) = pending_acks.remove(&request_id) {
+                                if let Some(app_handle) = &app {
+                                    let _ = app_handle.emit("p2p://message-failed", msg_id);
+                                }
+                                let _ = tx.send(Err(err_msg));
+                            }
+                        }
                         SwarmEvent::ConnectionEstablished { peer_id, endpoint, .. } => {
                             let pid = peer_id.to_string();
                             let addr_str = endpoint.get_remote_address().to_string();
@@ -252,6 +350,7 @@ pub fn start_discovery_engine(app: Option<AppHandle>) -> Result<DiscoveryState, 
         local_info,
         peers,
         cmd_tx,
+        db_path,
     })
 }
 
@@ -280,5 +379,59 @@ mod tests {
     fn formats_short_peer_id() {
         let id = "12D3KooWAbCdEfGhIjKlMnOpQrStUvWxYz1234567890";
         assert_eq!(format_short_peer_id(id), "12D3Ko...567890");
+    }
+
+    #[tokio::test]
+    async fn bidirectional_p2p_message_and_ack_over_noise() {
+        let temp_dir = std::env::temp_dir().join(format!("liaura_p2p_e2e_{}", std::process::id()));
+        let db_a = temp_dir.join("node_a.db");
+        let db_b = temp_dir.join("node_b.db");
+
+        let state_a = start_discovery_engine(None, db_a.clone()).expect("Nó A deve iniciar");
+        let state_b = start_discovery_engine(None, db_b.clone()).expect("Nó B deve iniciar");
+
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        let info_a = state_a.local_info.read().unwrap().clone();
+        let info_b = state_b.local_info.read().unwrap().clone();
+        let port_b = info_b.listening_port.expect("Porta B deve estar ativa");
+
+        let addr_b: Multiaddr = format!("/ip4/127.0.0.1/tcp/{port_b}").parse().unwrap();
+        state_a
+            .cmd_tx
+            .send(DiscoveryCommand::Dial(addr_b))
+            .await
+            .unwrap();
+
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        let peer_b: PeerId = info_b.peer_id.parse().unwrap();
+        let (tx, rx) = oneshot::channel();
+        let env = WireEnvelope {
+            message_id: "e2e-msg-1".to_string(),
+            sender_peer_id: info_a.peer_id.clone(),
+            recipient_peer_id: info_b.peer_id.clone(),
+            timestamp_ms: now_ms(),
+            payload: "Olá Nó B via Noise!".to_string(),
+        };
+        state_a
+            .cmd_tx
+            .send(DiscoveryCommand::SendMessage {
+                target_peer_id: peer_b,
+                envelope: env,
+                reply_tx: tx,
+            })
+            .await
+            .unwrap();
+
+        let ack = rx.await.unwrap().expect("Deve receber WireAck do Nó B");
+        assert!(ack.accepted);
+        assert_eq!(ack.message_id, "e2e-msg-1");
+
+        let stored_b = storage::list_p2p_messages(&db_b, &info_a.peer_id).unwrap();
+        assert_eq!(stored_b.len(), 1);
+        assert_eq!(stored_b[0].content, "Olá Nó B via Noise!");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

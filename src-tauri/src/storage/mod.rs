@@ -12,6 +12,14 @@ pub struct StoredMessage {
     pub delivered: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct LocalProfile {
+    pub display_name: String,
+    pub personal_message: String,
+    pub status: String,
+    pub updated_at_ms: u64,
+}
+
 /// Inicializa o banco SQLite local e garante o schema básico de metadados e mensagens P2P.
 pub fn init_database(db_path: &Path) -> Result<String, String> {
     if let Some(parent) = db_path.parent() {
@@ -33,6 +41,13 @@ pub fn init_database(db_path: &Path) -> Result<String, String> {
             content TEXT NOT NULL,
             timestamp_ms INTEGER NOT NULL,
             delivered INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS local_profile (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            display_name TEXT NOT NULL,
+            personal_message TEXT NOT NULL,
+            status TEXT NOT NULL,
+            updated_at_ms INTEGER NOT NULL
         );",
     )
     .map_err(|e| format!("Falha ao criar tabelas SQLite: {e}"))?;
@@ -116,6 +131,61 @@ pub fn list_p2p_messages(db_path: &Path, peer_id: &str) -> Result<Vec<StoredMess
     Ok(result)
 }
 
+pub fn get_local_profile(db_path: &Path) -> Result<LocalProfile, String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT display_name, personal_message, status, updated_at_ms
+             FROM local_profile WHERE id = 1",
+        )
+        .map_err(|e| format!("Falha ao preparar consulta de perfil: {e}"))?;
+
+    let mut rows = stmt
+        .query([])
+        .map_err(|e| format!("Falha ao consultar perfil: {e}"))?;
+
+    if let Some(row) = rows
+        .next()
+        .map_err(|e| format!("Erro ao ler perfil: {e}"))?
+    {
+        let ts: i64 = row.get(3).map_err(|e| format!("Erro timestamp: {e}"))?;
+        Ok(LocalProfile {
+            display_name: row.get(0).map_err(|e| format!("Erro nome: {e}"))?,
+            personal_message: row.get(1).map_err(|e| format!("Erro frase: {e}"))?,
+            status: row.get(2).map_err(|e| format!("Erro status: {e}"))?,
+            updated_at_ms: ts.max(0) as u64,
+        })
+    } else {
+        Ok(LocalProfile {
+            display_name: "Usuário LiAura".to_string(),
+            personal_message: String::new(),
+            status: "online".to_string(),
+            updated_at_ms: 0,
+        })
+    }
+}
+
+pub fn update_local_profile(db_path: &Path, profile: &LocalProfile) -> Result<(), String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "INSERT INTO local_profile (id, display_name, personal_message, status, updated_at_ms)
+         VALUES (1, ?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET
+            display_name = excluded.display_name,
+            personal_message = excluded.personal_message,
+            status = excluded.status,
+            updated_at_ms = excluded.updated_at_ms",
+        params![
+            profile.display_name.trim(),
+            profile.personal_message.trim(),
+            profile.status.trim(),
+            profile.updated_at_ms as i64
+        ],
+    )
+    .map_err(|e| format!("Falha ao salvar perfil local: {e}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,6 +213,21 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert!(list[0].delivered);
         assert_eq!(list[0].content, "Teste P2P");
+
+        let default_prof = get_local_profile(&db_path).expect("Deve retornar perfil padrão");
+        assert_eq!(default_prof.display_name, "Usuário LiAura");
+
+        let updated = LocalProfile {
+            display_name: "Cesar".to_string(),
+            personal_message: "Online na LAN".to_string(),
+            status: "busy".to_string(),
+            updated_at_ms: 1700000001000,
+        };
+        update_local_profile(&db_path, &updated).expect("Deve salvar perfil");
+        let loaded = get_local_profile(&db_path).expect("Deve ler perfil salvo");
+        assert_eq!(loaded.display_name, "Cesar");
+        assert_eq!(loaded.personal_message, "Online na LAN");
+        assert_eq!(loaded.status, "busy");
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

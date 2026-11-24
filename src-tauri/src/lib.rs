@@ -13,7 +13,7 @@ use discovery::{DiscoveredPeer, DiscoveryCommand, DiscoveryState, LocalNodeInfo}
 use libp2p::PeerId;
 use p2p::{now_ms, WireAck, WireEnvelope, MAX_PAYLOAD_BYTES};
 use serde::Serialize;
-use storage::StoredMessage;
+use storage::{LocalProfile, StoredMessage};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -157,6 +157,32 @@ fn get_p2p_messages(
     storage::list_p2p_messages(&state.db_path, peer_id.trim())
 }
 
+#[tauri::command]
+fn get_local_profile(state: State<'_, DiscoveryState>) -> Result<LocalProfile, String> {
+    storage::get_local_profile(&state.db_path)
+}
+
+#[tauri::command]
+fn update_local_profile(
+    state: State<'_, DiscoveryState>,
+    display_name: String,
+    personal_message: String,
+    status: String,
+) -> Result<LocalProfile, String> {
+    let profile = LocalProfile {
+        display_name: if display_name.trim().is_empty() {
+            "Usuário LiAura".to_string()
+        } else {
+            display_name.trim().to_string()
+        },
+        personal_message: personal_message.trim().to_string(),
+        status: status.trim().to_string(),
+        updated_at_ms: now_ms(),
+    };
+    storage::update_local_profile(&state.db_path, &profile)?;
+    Ok(profile)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -192,7 +218,9 @@ pub fn run() {
             get_discovered_peers,
             add_manual_peer,
             send_p2p_message,
-            get_p2p_messages
+            get_p2p_messages,
+            get_local_profile,
+            update_local_profile
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

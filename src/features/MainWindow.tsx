@@ -38,15 +38,15 @@ function resizeImageToDataUrl(file: File): Promise<string> {
       img.onerror = () => reject(new Error("Imagem inválida."));
       img.onload = () => {
         const canvas = document.createElement("canvas");
-        canvas.width = 128;
-        canvas.height = 128;
+        canvas.width = 64;
+        canvas.height = 64;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           reject(new Error("Canvas indisponível."));
           return;
         }
-        ctx.drawImage(img, 0, 0, 128, 128);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
+        ctx.drawImage(img, 0, 0, 64, 64);
+        resolve(canvas.toDataURL("image/jpeg", 0.65));
       };
       img.src = String(reader.result);
     };

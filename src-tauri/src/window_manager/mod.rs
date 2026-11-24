@@ -50,8 +50,8 @@ pub fn open_or_focus_secondary_window(
     let url = WebviewUrl::App(format!("index.html?window={label}").into());
     WebviewWindowBuilder::new(app, &label, url)
         .title(safe_title)
-        .inner_size(520.0, 560.0)
-        .min_inner_size(400.0, 420.0)
+        .inner_size(460.0, 560.0)
+        .min_inner_size(380.0, 440.0)
         .resizable(true)
         .center()
         .build()

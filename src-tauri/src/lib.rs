@@ -1,5 +1,6 @@
 pub mod contacts;
 pub mod discovery;
+pub mod enterprise;
 pub mod events;
 pub mod file_transfer;
 pub mod identity;
@@ -12,6 +13,7 @@ pub mod tray;
 pub mod window_manager;
 
 use discovery::{DiscoveredPeer, DiscoveryCommand, DiscoveryState, LocalNodeInfo};
+use enterprise::{ContactOrgAssignment, Department, Organization};
 use libp2p::PeerId;
 use p2p::{now_ms, WireAck, WireEnvelope, MAX_PAYLOAD_BYTES};
 use serde::Serialize;
@@ -400,6 +402,64 @@ fn search_messages(
     storage::search_p2p_messages(&state.db_path, &query, peer_id.as_deref())
 }
 
+#[tauri::command]
+fn upsert_organization(
+    state: State<'_, DiscoveryState>,
+    name: String,
+    tax_id: Option<String>,
+    mode: String,
+) -> Result<Organization, String> {
+    let org = Organization {
+        org_id: Uuid::new_v4().to_string(),
+        name,
+        tax_id,
+        mode,
+        created_at_ms: now_ms(),
+    };
+    enterprise::upsert_organization(&state.db_path, &org)?;
+    Ok(org)
+}
+
+#[tauri::command]
+fn get_organization(state: State<'_, DiscoveryState>) -> Result<Option<Organization>, String> {
+    enterprise::get_organization(&state.db_path)
+}
+
+#[tauri::command]
+fn create_department(
+    state: State<'_, DiscoveryState>,
+    org_id: String,
+    name: String,
+    description: String,
+    sort_order: i32,
+) -> Result<Department, String> {
+    let dept = Department {
+        dept_id: Uuid::new_v4().to_string(),
+        org_id,
+        name,
+        description,
+        sort_order,
+    };
+    enterprise::create_department(&state.db_path, &dept)?;
+    Ok(dept)
+}
+
+#[tauri::command]
+fn list_departments(
+    state: State<'_, DiscoveryState>,
+    org_id: String,
+) -> Result<Vec<Department>, String> {
+    enterprise::list_departments(&state.db_path, &org_id)
+}
+
+#[tauri::command]
+fn assign_contact_department(
+    state: State<'_, DiscoveryState>,
+    assignment: ContactOrgAssignment,
+) -> Result<(), String> {
+    enterprise::assign_contact_department(&state.db_path, &assignment)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -461,7 +521,12 @@ pub fn run() {
             add_group_member,
             send_group_message,
             get_group_messages,
-            search_messages
+            search_messages,
+            upsert_organization,
+            get_organization,
+            create_department,
+            list_departments,
+            assign_contact_department
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar LiAura Messenger");

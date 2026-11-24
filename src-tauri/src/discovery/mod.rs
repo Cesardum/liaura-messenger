@@ -282,6 +282,7 @@ pub fn start_discovery_engine(
                                                 content: request.payload.clone(),
                                                 timestamp_ms: request.timestamp_ms,
                                                 delivered: true,
+                                                read_at_ms: None,
                                             };
                                             let _ = storage::save_p2p_message(&db_path_loop, &stored);
                                             if let Some(app_handle) = &app {

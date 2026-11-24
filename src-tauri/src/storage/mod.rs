@@ -10,6 +10,7 @@ pub struct StoredMessage {
     pub content: String,
     pub timestamp_ms: u64,
     pub delivered: bool,
+    pub read_at_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -76,7 +77,8 @@ pub fn init_database(db_path: &Path) -> Result<String, String> {
             direction TEXT NOT NULL,
             content TEXT NOT NULL,
             timestamp_ms INTEGER NOT NULL,
-            delivered INTEGER NOT NULL DEFAULT 0
+            delivered INTEGER NOT NULL DEFAULT 0,
+            read_at_ms INTEGER
         );
         CREATE TABLE IF NOT EXISTS local_profile (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -152,11 +154,25 @@ pub fn mark_p2p_message_delivered(db_path: &Path, message_id: &str) -> Result<()
     Ok(())
 }
 
+pub fn mark_p2p_messages_read(
+    db_path: &Path,
+    peer_id: &str,
+    read_at_ms: u64,
+) -> Result<(), String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
+    conn.execute(
+        "UPDATE p2p_messages SET delivered = 1, read_at_ms = COALESCE(read_at_ms, ?1) WHERE peer_id = ?2",
+        params![read_at_ms as i64, peer_id],
+    )
+    .map_err(|e| format!("Falha ao marcar mensagens como lidas: {e}"))?;
+    Ok(())
+}
+
 pub fn list_p2p_messages(db_path: &Path, peer_id: &str) -> Result<Vec<StoredMessage>, String> {
     let conn = Connection::open(db_path).map_err(|e| format!("Falha ao abrir SQLite: {e}"))?;
     let mut stmt = conn
         .prepare(
-            "SELECT message_id, peer_id, direction, content, timestamp_ms, delivered
+            "SELECT message_id, peer_id, direction, content, timestamp_ms, delivered, read_at_ms
              FROM p2p_messages
              WHERE peer_id = ?1
              ORDER BY timestamp_ms ASC",
@@ -167,6 +183,7 @@ pub fn list_p2p_messages(db_path: &Path, peer_id: &str) -> Result<Vec<StoredMess
         .query_map(params![peer_id], |row| {
             let ts: i64 = row.get(4)?;
             let deliv: i64 = row.get(5)?;
+            let read_ts: Option<i64> = row.get(6)?;
             Ok(StoredMessage {
                 message_id: row.get(0)?,
                 peer_id: row.get(1)?,
@@ -174,6 +191,7 @@ pub fn list_p2p_messages(db_path: &Path, peer_id: &str) -> Result<Vec<StoredMess
                 content: row.get(3)?,
                 timestamp_ms: ts.max(0) as u64,
                 delivered: deliv != 0,
+                read_at_ms: read_ts.map(|v| v.max(0) as u64),
             })
         })
         .map_err(|e| format!("Falha ao consultar mensagens: {e}"))?;
@@ -437,13 +455,16 @@ mod tests {
             content: "Teste P2P".to_string(),
             timestamp_ms: 1700000000000,
             delivered: false,
+            read_at_ms: None,
         };
         save_p2p_message(&db_path, &msg).expect("Deve salvar mensagem");
         mark_p2p_message_delivered(&db_path, "uuid-1").expect("Deve marcar entregue");
+        mark_p2p_messages_read(&db_path, "12D3KooWPeer", 1700000000500).expect("Deve marcar lida");
 
         let list = list_p2p_messages(&db_path, "12D3KooWPeer").expect("Deve listar");
         assert_eq!(list.len(), 1);
         assert!(list[0].delivered);
+        assert_eq!(list[0].read_at_ms, Some(1700000000500));
         assert_eq!(list[0].content, "Teste P2P");
 
         let default_prof = get_local_profile(&db_path).expect("Deve retornar perfil padrão");

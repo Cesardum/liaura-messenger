@@ -163,8 +163,17 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
                   {m.content}
                 </div>
                 {m.direction === "out" && (
-                  <div style={{ fontSize: "10px", color: "var(--text-secondary)" }}>
-                    {m.delivered ? "✓✓ Entregue via Noise" : "✓ Enviada"}
+                  <div
+                    style={{
+                      fontSize: "10px",
+                      color: m.read_at_ms ? "var(--gold-accent)" : "var(--text-secondary)",
+                    }}
+                  >
+                    {m.read_at_ms
+                      ? "✓✓ Lida"
+                      : m.delivered
+                        ? "✓✓ Entregue via Noise"
+                        : "✓ Enviada"}
                   </div>
                 )}
               </li>

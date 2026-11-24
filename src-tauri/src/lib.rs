@@ -350,13 +350,13 @@ fn list_contacts(session: State<'_, SessionState>) -> Result<Vec<ContactRecord>,
 }
 
 #[tauri::command]
-fn send_friend_request(
+async fn send_friend_request(
     session: State<'_, SessionState>,
     peer_id: String,
     display_name: String,
 ) -> Result<(), String> {
     let state = active_discovery(&session)?;
-    let _: PeerId = peer_id
+    let target_pid: PeerId = peer_id
         .trim()
         .parse()
         .map_err(|_| "PeerId inválido.".to_string())?;
@@ -374,18 +374,76 @@ fn send_friend_request(
         fingerprint_verified: false,
         last_seen_ms: now_ms(),
     };
-    storage::upsert_contact(&state.db_path, &contact)
+    storage::upsert_contact(&state.db_path, &contact)?;
+
+    let local_pid = state
+        .local_info
+        .read()
+        .map(|g| g.peer_id.clone())
+        .unwrap_or_default();
+    let prof = storage::get_local_profile(&state.db_path).ok();
+    let env = WireEnvelope {
+        message_id: Uuid::new_v4().to_string(),
+        sender_peer_id: local_pid,
+        recipient_peer_id: peer_id.trim().to_string(),
+        timestamp_ms: now_ms(),
+        payload: "friend_request".to_string(),
+        kind: "friend_request".to_string(),
+        profile_name: prof.as_ref().map(|p| p.display_name.clone()),
+        profile_message: prof.as_ref().map(|p| p.personal_message.clone()),
+        profile_status: prof.as_ref().map(|p| p.status.clone()),
+    };
+    let (tx, _rx) = oneshot::channel();
+    let _ = state
+        .cmd_tx
+        .send(DiscoveryCommand::SendMessage {
+            target_peer_id: target_pid,
+            envelope: env,
+            reply_tx: tx,
+        })
+        .await;
+    Ok(())
 }
 
 #[tauri::command]
-fn respond_friend_request(
+async fn respond_friend_request(
     session: State<'_, SessionState>,
     peer_id: String,
     accept: bool,
 ) -> Result<(), String> {
     let state = active_discovery(&session)?;
     let status = if accept { "accepted" } else { "rejected" };
-    storage::update_relationship_status(&state.db_path, peer_id.trim(), status)
+    storage::update_relationship_status(&state.db_path, peer_id.trim(), status)?;
+    if accept {
+        if let Ok(target_pid) = peer_id.trim().parse::<PeerId>() {
+            let local_pid = state
+                .local_info
+                .read()
+                .map(|g| g.peer_id.clone())
+                .unwrap_or_default();
+            let env = WireEnvelope {
+                message_id: Uuid::new_v4().to_string(),
+                sender_peer_id: local_pid,
+                recipient_peer_id: peer_id.trim().to_string(),
+                timestamp_ms: now_ms(),
+                payload: "friend_accept".to_string(),
+                kind: "friend_accept".to_string(),
+                profile_name: None,
+                profile_message: None,
+                profile_status: None,
+            };
+            let (tx, _rx) = oneshot::channel();
+            let _ = state
+                .cmd_tx
+                .send(DiscoveryCommand::SendMessage {
+                    target_peer_id: target_pid,
+                    envelope: env,
+                    reply_tx: tx,
+                })
+                .await;
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]

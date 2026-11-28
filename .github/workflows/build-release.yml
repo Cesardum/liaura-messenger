@@ -54,4 +54,5 @@ jobs:
           releaseBody: "Instaladores oficiais do LiAura Messenger para Windows (.exe / .msi) e Linux (.deb / .AppImage)."
           releaseDraft: false
           prerelease: false
+          tauriScript: npm run tauri
           args: ${{ matrix.args }}

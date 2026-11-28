@@ -1015,6 +1015,70 @@ fn logout_local_account(app: AppHandle, session: State<'_, SessionState>) -> Res
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[tauri::command]
+fn verify_offline_license_receipt(
+    key: String,
+    plan: String,
+    expires_at: u64,
+    signature: String,
+    last_checked_at: u64,
+) -> bool {
+    use sha2::{Digest, Sha256};
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    if now_ms > expires_at {
+        return false;
+    }
+    let seven_days_ms: u64 = 7 * 24 * 60 * 60 * 1000;
+    if now_ms.saturating_sub(last_checked_at) > seven_days_ms {
+        return false;
+    }
+    let secret = b"liaura_hmac_secret_2026_v1";
+    let mut k_pad = [0u8; 64];
+    k_pad[..secret.len()].copy_from_slice(secret);
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= k_pad[i];
+        opad[i] ^= k_pad[i];
+    }
+    let msg = format!("{}|{}|{}", key.trim(), plan.trim(), expires_at);
+    let mut inner = Sha256::new();
+    inner.update(&ipad);
+    inner.update(msg.as_bytes());
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(&opad);
+    outer.update(&inner_hash);
+    let expected = outer.finalize();
+    let expected_hex: String = expected.iter().map(|b| format!("{:02x}", b)).collect();
+    expected_hex == signature.trim().to_lowercase()
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("URL inválida".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "start", "", &url])
+        .status();
+    #[cfg(target_os = "linux")]
+    let status = std::process::Command::new("xdg-open")
+        .arg(&url)
+        .status();
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open")
+        .arg(&url)
+        .status();
+    status.map(|_| ()).map_err(|e| e.to_string())
+}
+
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
@@ -1041,7 +1105,11 @@ pub fn run() {
                 );
             }
         })
+        
+
         .invoke_handler(tauri::generate_handler![
+            verify_offline_license_receipt,
+            open_external_url,
             get_app_status,
             open_secondary_window,
             get_open_windows,

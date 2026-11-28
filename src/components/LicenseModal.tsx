@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { activateLicenseKey, getStoredLicense } from "../services/licenseService";
 
 interface LicenseModalProps {
@@ -37,7 +38,9 @@ export function LicenseModal({ open, reason, onClose, onActivated }: LicenseModa
   }
 
   function handleOpenPurchase() {
-    window.open("https://liaura.serviupedidos.com.br", "_blank", "noopener,noreferrer");
+    invoke("open_external_url", { url: "https://liaura.serviupedidos.com.br" }).catch(() => {
+      window.open("https://liaura.serviupedidos.com.br", "_blank", "noopener,noreferrer");
+    });
   }
 
   return (

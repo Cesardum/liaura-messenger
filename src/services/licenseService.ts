@@ -1,8 +1,11 @@
+import { invoke } from "@tauri-apps/api/core";
+
 export interface LicenseState {
   key: string;
   plan: "free" | "monthly" | "annual";
   expiresAt: number;
   lastCheckedAt: number;
+  signature?: string;
 }
 
 const STORAGE_KEY = "liaura_license_v1";
@@ -50,6 +53,7 @@ export async function activateLicenseKey(keyRaw: string): Promise<{ ok: boolean;
       plan: data.plan || "monthly",
       expiresAt: Number(data.expiresAt),
       lastCheckedAt: Date.now(),
+      signature: data.signature || "",
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     return { ok: true, state };
@@ -76,10 +80,23 @@ export async function revalidateLicenseInBackground(): Promise<boolean> {
         plan: data.plan || current.plan,
         expiresAt: Number(data.expiresAt),
         lastCheckedAt: Date.now(),
+        signature: data.signature || current.signature || "",
       })
     );
     return true;
   } catch {
-    return isProActive();
+    try {
+      const ok = await invoke<boolean>("verify_offline_license_receipt", {
+        key: current.key,
+        plan: current.plan,
+        expiresAt: current.expiresAt,
+        signature: current.signature || "",
+        lastCheckedAt: current.lastCheckedAt,
+      });
+      if (!ok) clearLicense();
+      return ok;
+    } catch {
+      return isProActive();
+    }
   }
 }

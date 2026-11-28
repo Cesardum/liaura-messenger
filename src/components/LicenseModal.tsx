@@ -12,21 +12,32 @@ export function LicenseModal({ open, reason, onClose, onActivated }: LicenseModa
   const [keyInput, setKeyInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const current = getStoredLicense();
 
   if (!open) return null;
 
   async function handleActivate() {
+    if (!keyInput.trim()) {
+      setError("Digite uma chave válida no formato LIA-XXXX-XXXX-XXXX.");
+      return;
+    }
     setLoading(true);
     setError("");
+    setSuccess("");
     const res = await activateLicenseKey(keyInput);
     setLoading(false);
     if (!res.ok) {
       setError(res.error || "Falha ao ativar licença.");
       return;
     }
+    setSuccess("Licença Pro ativada com sucesso!");
     onActivated();
-    onClose();
+    setTimeout(() => onClose(), 1000);
+  }
+
+  function handleOpenPurchase() {
+    window.open("https://liaura.serviupedidos.com.br", "_blank", "noopener,noreferrer");
   }
 
   return (
@@ -36,20 +47,33 @@ export function LicenseModal({ open, reason, onClose, onActivated }: LicenseModa
     }}>
       <div style={{
         background: "#111827", color: "#f8fafc", border: "1px solid #334155",
-        borderRadius: 12, padding: 24, width: "100%", maxWidth: 420
+        borderRadius: 12, padding: 24, width: "100%", maxWidth: 440
       }}>
         <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>LiAura Messenger Pro</h3>
         {reason && <p style={{ color: "#fbbf24", fontSize: 13, marginTop: 8 }}>{reason}</p>}
-        <p style={{ color: "#94a3b8", fontSize: 13, marginTop: 8 }}>
-          {current
-            ? `Licença ativa (${current.plan}) válida até ${new Date(current.expiresAt).toLocaleDateString("pt-BR")}.`
-            : "Plano Free: máximo de 3 contatos; grupos, arquivos e notas de voz bloqueados."}
-        </p>
+
+        <div style={{
+          marginTop: 12, padding: 12, borderRadius: 8,
+          background: "#0f172a", border: "1px solid #1e293b", fontSize: 12, lineHeight: 1.5
+        }}>
+          <div><strong>Plano Free (Grátis):</strong> Chat P2P criptografado com até 3 contatos.</div>
+          <div style={{ marginTop: 4 }}>
+            <strong>Plano Pro:</strong> Contatos ilimitados, grupos, envio de arquivos e notas de voz
+            <div style={{ color: "#38bdf8", marginTop: 2 }}>
+              Mensal: R$ 39,90 + 15 LIA | Anual: R$ 149,90 + 50 LIA via liaura.serviupedidos.com.br
+            </div>
+          </div>
+          {current && (
+            <div style={{ color: "#34d399", marginTop: 6 }}>
+              Licença ativa ({current.plan}) válida até {new Date(current.expiresAt).toLocaleDateString("pt-BR")}.
+            </div>
+          )}
+        </div>
 
         <input
           type="text"
           value={keyInput}
-          onChange={(e) => setKeyInput(e.target.value)}
+          onChange={(e) => { setKeyInput(e.target.value); setError(""); }}
           placeholder="LIA-XXXX-XXXX-XXXX"
           style={{
             width: "100%", marginTop: 12, padding: "10px 12px", borderRadius: 8,
@@ -58,30 +82,30 @@ export function LicenseModal({ open, reason, onClose, onActivated }: LicenseModa
           }}
         />
         {error && <p style={{ color: "#f87171", fontSize: 12, marginTop: 6 }}>{error}</p>}
+        {success && <p style={{ color: "#34d399", fontSize: 12, marginTop: 6, fontWeight: 600 }}>{success}</p>}
 
         <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
           <button
             type="button"
-            disabled={loading || !keyInput.trim()}
+            disabled={loading}
             onClick={handleActivate}
             style={{
               flex: 1, padding: "10px 12px", borderRadius: 8, border: "none",
               background: "#10b981", color: "#022c22", fontWeight: 700, cursor: "pointer"
             }}
           >
-            {loading ? "Verificando..." : "Ativar Licença"}
+            {loading ? "Validando chave..." : "Ativar Licença"}
           </button>
-          <a
-            href="https://liaura.serviupedidos.com.br"
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
+            onClick={handleOpenPurchase}
             style={{
-              flex: 1, padding: "10px 12px", borderRadius: 8, textAlign: "center",
-              background: "#0284c7", color: "#fff", fontWeight: 600, textDecoration: "none", fontSize: 13
+              flex: 1, padding: "10px 12px", borderRadius: 8, border: "none",
+              background: "#0284c7", color: "#fff", fontWeight: 600, cursor: "pointer", fontSize: 13
             }}
           >
             Adquirir Licença Pro (Pix + LIA)
-          </a>
+          </button>
         </div>
 
         <button

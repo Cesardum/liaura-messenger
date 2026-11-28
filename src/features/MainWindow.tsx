@@ -14,6 +14,12 @@ import {
   type AvatarLightboxData,
 } from "../components/AvatarLightboxModal";
 import { ConfirmDialogModal } from "../components/ConfirmDialogModal";
+import { LicenseModal } from "../components/LicenseModal";
+import {
+  getStoredLicense,
+  isProActive,
+  revalidateLicenseInBackground,
+} from "../services/licenseService";
 import {
   addManualPeer,
   clearAllHistory,
@@ -61,6 +67,15 @@ function resizeImageToDataUrl(file: File): Promise<string> {
 }
 
 export function MainWindow({ onLogout }: { onLogout?: () => void }) {
+  const [licenseModalOpen, setLicenseModalOpen] = useState(false);
+  const [licenseReason, setLicenseReason] = useState("");
+  const [proActive, setProActive] = useState(() => isProActive());
+  const storedLicense = getStoredLicense();
+
+  useEffect(() => {
+    revalidateLicenseInBackground().then((ok) => setProActive(ok));
+  }, []);
+
   const [nodeInfo, setNodeInfo] = useState<LocalNodeInfo | null>(null);
   const [peers, setPeers] = useState<DiscoveredPeer[]>([]);
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
@@ -634,7 +649,19 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
         }}
       >
         <span>{peers.length} ativo(s) • Modo LAN P2P • Noise</span>
-        <div style={{ display: "flex", gap: "4px" }}>
+        <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+          <LiAuraButton
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setLicenseReason("");
+              setLicenseModalOpen(true);
+            }}
+          >
+            {proActive && storedLicense
+              ? `Pro • ${Math.max(1, Math.ceil((storedLicense.expiresAt - Date.now()) / 86400000))} dias`
+              : "Plano Free • Ativar Pro"}
+          </LiAuraButton>
           {onLogout && (
             <LiAuraButton variant="ghost" size="sm" onClick={onLogout}>
               Trocar Conta
@@ -664,7 +691,14 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
           >
             {theme === "dark" ? "Tema Claro" : "Tema Escuro"}
           </LiAuraButton>
-        </div>
+        
+      <LicenseModal
+        open={licenseModalOpen}
+        reason={licenseReason}
+        onClose={() => setLicenseModalOpen(false)}
+        onActivated={() => setProActive(true)}
+      />
+</div>
       </footer>
       <AvatarLightboxModal data={lightboxData} onClose={() => setLightboxData(null)} />
       <ConfirmDialogModal

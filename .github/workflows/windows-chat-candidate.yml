@@ -1,0 +1,47 @@
+name: Windows chat installer candidate
+
+on:
+  push:
+    branches:
+      - fix/windows-chat-window-v100
+
+permissions:
+  contents: read
+
+jobs:
+  build-nsis:
+    if: github.ref == 'refs/heads/fix/windows-chat-window-v100'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install frontend dependencies
+        run: npm install
+      - name: Run frontend tests
+        run: npm test
+      - name: Build Windows NSIS installer without publishing
+        run: npm run tauri -- build --bundles nsis
+      - name: Collect installer and SHA-256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installers = @(Get-ChildItem -LiteralPath 'src-tauri/target/release/bundle/nsis' -Filter '*-setup.exe' -File)
+          if ($installers.Count -ne 1) { throw "Expected exactly one NSIS installer, found $($installers.Count)." }
+          New-Item -ItemType Directory -Path 'windows-candidate' | Out-Null
+          $candidate = Join-Path 'windows-candidate' ('LiAura-Messenger-Windows-candidate-' + $env:GITHUB_SHA.Substring(0, 7) + '-setup.exe')
+          Copy-Item -LiteralPath $installers[0].FullName -Destination $candidate
+          $hash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path -Leaf $candidate)" | Set-Content -Encoding ascii -Path 'windows-candidate/SHA256SUMS.txt'
+      - name: Upload test artifact only
+        uses: actions/upload-artifact@v4
+        with:
+          name: liaura-messenger-windows-candidate-${{ github.sha }}
+          path: windows-candidate/
+          if-no-files-found: error
+          retention-days: 3

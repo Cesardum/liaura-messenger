@@ -997,8 +997,7 @@ fn login_local_account(
     Ok(summary)
 }
 
-#[tauri::command]
-fn logout_local_account(app: AppHandle, session: State<'_, SessionState>) -> Result<(), String> {
+fn stop_account_session(session: &SessionState) {
     if let Ok(mut guard) = session.discovery.lock() {
         if let Some(old) = guard.take() {
             if let Some(acc_dir) = old.db_path.parent() {
@@ -1007,6 +1006,11 @@ fn logout_local_account(app: AppHandle, session: State<'_, SessionState>) -> Res
             let _ = old.cmd_tx.try_send(DiscoveryCommand::Shutdown);
         }
     }
+}
+
+#[tauri::command]
+fn logout_local_account(app: AppHandle, session: State<'_, SessionState>) -> Result<(), String> {
+    stop_account_session(&session);
     for (label, win) in app.webview_windows() {
         if label != "main" {
             let _ = win.close();
@@ -1080,8 +1084,24 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 
+#[tauri::command]
+fn quit_app(window: tauri::WebviewWindow) -> Result<(), String> {
+    let label = window.label();
+    if label != "main" && !label.starts_with("chat-") {
+        return Err("Esta janela não pode encerrar o aplicativo.".into());
+    }
+    window.app_handle().exit(0);
+    Ok(())
+}
+
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        tray::restore_main_window(app);
+    }));
+
+    builder
         .setup(|app| {
             app.manage(SessionState {
                 discovery: Mutex::new(None),
@@ -1150,12 +1170,20 @@ pub fn run() {
             register_local_account,
             login_local_account,
             logout_local_account,
+            quit_app,
             clear_conversation_history,
             clear_all_history,
             send_p2p_file_path,
             open_downloaded_file,
             pick_file_dialog
         ])
-        .run(tauri::generate_context!())
-        .expect("Erro ao executar LiAura Messenger");
+        .build(tauri::generate_context!())
+        .expect("Erro ao iniciar LiAura Messenger")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(session) = app.try_state::<SessionState>() {
+                    stop_account_session(&session);
+                }
+            }
+        });
 }

@@ -12,7 +12,7 @@ import { LIAURA_EMOTICONS, parseEmoticonSegments } from "../services/emoticons";
 import { playLiAuraSound } from "../services/soundEngine";
 import {
   clearConversationHistory,
-  closeCurrentWindow,
+  quitApp,
   fetchDiscoveredPeers,
   openDownloadedFile,
   pickFileDialog,
@@ -413,7 +413,14 @@ export function SecondaryWindow({ windowLabel }: SecondaryWindowProps) {
               <LiAuraButton type="submit" size="sm">
                 Enviar
               </LiAuraButton>
-              <LiAuraButton variant="secondary" size="sm" onClick={() => void closeCurrentWindow()}>
+              <LiAuraButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                title="Sair do aplicativo"
+                aria-label="Sair do aplicativo"
+                onClick={() => void quitApp().catch(() => setStatusText("Não foi possível sair do aplicativo."))}
+              >
                 Sair
               </LiAuraButton>
             </div>

@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 export interface AppStatus {
   app_name: string;
@@ -119,9 +118,8 @@ export async function fetchOpenWindows(): Promise<string[]> {
   return invoke<string[]>("get_open_windows");
 }
 
-export async function closeCurrentWindow(): Promise<void> {
-  const win = getCurrentWebviewWindow();
-  await win.close();
+export async function quitApp(): Promise<void> {
+  await invoke<void>("quit_app");
 }
 
 export async function subscribeWindowRegistry(

@@ -29,6 +29,7 @@ import {
   fetchLocalProfile,
   listContacts,
   openSecondaryWindow,
+  quitApp,
   respondFriendRequest,
   saveLocalProfile,
   saveUiPreferences,
@@ -643,13 +644,15 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "4px",
           fontSize: "10px",
           color: "var(--text-secondary)",
           paddingTop: "2px",
         }}
       >
         <span>{peers.length} ativo(s) • Modo LAN P2P • Noise</span>
-        <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "4px", alignItems: "center", flexWrap: "wrap" }}>
           <LiAuraButton
             variant="ghost"
             size="sm"
@@ -690,6 +693,15 @@ export function MainWindow({ onLogout }: { onLogout?: () => void }) {
             }}
           >
             {theme === "dark" ? "Tema Claro" : "Tema Escuro"}
+          </LiAuraButton>
+          <LiAuraButton
+            variant="ghost"
+            size="sm"
+            title="Sair do aplicativo"
+            aria-label="Sair do aplicativo"
+            onClick={() => void quitApp().catch(() => setFeedback("Não foi possível sair do aplicativo."))}
+          >
+            Sair
           </LiAuraButton>
         
       <LicenseModal

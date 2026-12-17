@@ -1,6 +1,6 @@
 [package]
 name = "liaura-messenger"
-version = "1.0.1"
+version = "1.0.2"
 description = "LiAura Messenger — Comunicador desktop moderno"
 authors = ["LiAura"]
 edition = "2021"
@@ -25,3 +25,6 @@ sha2 = "0.10"
 base64 = "0.22"
 rfd = "0.15"
 argon2 = "0.5"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tauri-plugin-single-instance = "=2.5.5"

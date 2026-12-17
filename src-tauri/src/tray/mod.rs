@@ -8,6 +8,14 @@ pub fn should_suppress_notification(local_status: &str, is_blocked: bool) -> boo
     is_blocked || local_status.trim().eq_ignore_ascii_case("busy")
 }
 
+pub(crate) fn restore_main_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
 pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     let open_item = MenuItemBuilder::with_id("tray_open", "Abrir LiAura Messenger")
         .build(app)
@@ -25,12 +33,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         .menu(&menu)
         .tooltip("LiAura Messenger")
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "tray_open" => {
-                if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.show();
-                    let _ = win.set_focus();
-                }
-            }
+            "tray_open" => restore_main_window(app),
             "tray_quit" => {
                 app.exit(0);
             }

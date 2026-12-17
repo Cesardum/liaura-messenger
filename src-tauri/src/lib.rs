@@ -99,8 +99,9 @@ fn get_app_status(app: AppHandle) -> Result<AppStatus, String> {
     })
 }
 
+// WebView2 window creation on Windows must not run in a synchronous IPC handler.
 #[tauri::command]
-fn open_secondary_window(
+async fn open_secondary_window(
     app: AppHandle,
     window_id: String,
     title: String,
